@@ -229,14 +229,16 @@ def biceps_curl():
 
 # ── Stütz: Dips am Barren und an der geraden Stange ─────────────────────────
 DIP_LEGS = sym({"thigh.L": (0.02, -0.18, -1), "shin.L": (0, 0.7, -0.72), "foot.L": (0, 0.25, -1)})   # Knie gebeugt, Füße hinten
-def pbar_grip(h, gap, hint, y=0.0):
-    """Neutralgriff am Holm (Holm entlang Y): Hand zeigt nach außen über den Holm, Finger umgreifen ihn außen."""
-    return symh(dict(k=(gap + 0.03, y, h + 0.024), hdir=(1, 0, -1.1), palm=(-0.67, 0, -0.74), flex=100, bar=("y", 1), hint=hint))
+def pbar_grip(h, gap, hint, y=0.0, lean=0.0):
+    """Neutralgriff am Holm (Holm entlang Y): Hand zeigt nach außen über den Holm, Finger umgreifen ihn außen.
+    lean: Hand kippt mit dem Unterarm (tiefer Dip, Rumpf vorgeneigt) – sonst knickt das Handgelenk seitlich ab."""
+    return symh(dict(k=(gap + 0.03, y, h + 0.024), hdir=(1, -lean, -1.1), palm=(-0.67, 0, -0.74), flex=100, bar=("y", 1), hint=hint))
+LEAN = -0.5   # Hand kippt mit dem Unterarm (Vorzeichen: +Y = hinten)
 def dip_keys(h, gap):
     top = dict(rot=(5, 0, 0), pose={**SUPPORT, **DIP_LEGS}, place=("hang", dict(ext=STRAIGHT, up=True)),
                hands=pbar_grip(h, gap, (0.1, 1, -0.2)))
     bot = dict(rot=(22, 0, 0), pose={**SUPPORT, **DIP_LEGS, **sym({"clavicle.L": (1, 0.15, 0.05)})},
-               place=("hang", dict(sz=0.1, dy=-0.07)), hands=pbar_grip(h, gap, (0.08, 1, 0.15)))
+               place=("hang", dict(sz=0.1, dy=-0.07)), hands=pbar_grip(h, gap, (0.08, 1, 0.15), lean=LEAN))
     return [hang_sz(top), bot]
 def dip():
     h, gap = 1.25, 0.25; pbars(h, gap)
@@ -575,11 +577,12 @@ def ring_muscle_up():
                     dict(rot=(-8, 0, 0), pose=sym({**ARCH, "thigh.L": (0.02, -0.4, -1), "shin.L": (0, 0.15, -1)}),
                          hang=dict(ext=0.4, dy=0.17), hands=ring_hands(H, FG, (0.3, 0.4, -1))),
                     dict(rot=(10, 0, 0), pose=OVER_BAR, hang=dict(sz=0.06, dy=0.25),           # Schultern hinter den Ringen hoch,
-                         hands=ring_hands(H, 0.5, (0.15, 1, -0.4))),                            # Ellbogen weit nach hinten
+                         hands=ring_hands(H, 0.5, (0.15, 1, -0.4))),                   # Ellbogen weit nach hinten
                     dict(rot=(22, 0, 0), pose=OVER_BAR, hang=dict(sz=0.27, dy=0.1), hands=ring_hands(H, 0.7, (0.1, 1, -0.5))),
                     dict(rot=(22, 0, 0), pose=OVER_BAR, hang=dict(sz=0.38, dy=0.0), hands=ring_hands(H, 1, (0.1, 1, -0.2))),
                     dict(rot=(8, 0, 0), pose=SUPPORT, hang=dict(ext=STRAIGHT, up=True, dy=-0.04), hands=ring_hands(H, 1, (0.1, 1, -0.2)))],
-                   follow=True, fit=0.9, tempo=22)   # der ganze Ring-Muscle-up in 1 s, Hände drehen über die Ringe
+                   follow=True, fit=0.9, tempo=22,   # der ganze Ring-Muscle-up in 1 s, Hände drehen über die Ringe
+                   handgelenk=25)   # offen: im Übergang knickt das Handgelenk ~64° seitlich (False Grip, Hand dreht über den Ring)
 def ring_transition():
     """Ringe tief, Füße am Boden: aus dem Sitz über die Ringe kippen und in den Stütz hochdrücken; die Füße
     rutschen dabei unter den Körper."""
@@ -632,11 +635,12 @@ def one_arm_pull_up_assisted():
 # ── Handstand-Push-up mit Defizit und frei ──────────────────────────────────
 def com_over_hands(k, lo=-12, hi=12):
     solve(k, 0, lo, hi, lambda k: mesh_np()[:, 1].mean() - 0.0, 0.0)
+HL = 0.4   # Parallettes: Hand kippt mit dem Unterarm, sonst knickt das Handgelenk unten seitlich ab
 def hspu_ex(free, deficit=False, timing="pp"):
     h = 0.17 if deficit else 0.0
     if deficit:
         parallettes(0.26, 0.0, h)
-        H = symh(dict(k=(0.26 + 0.02, 0.0, h + 0.02), hdir=(0.35, 0, -1), palm=(-1, 0, -0.35), flex=95, hint=(0.35, -1, 0.05)))
+        H = symh(dict(k=(0.26 + 0.02, 0.0, h + 0.02), hdir=(0.35, HL, -1), palm=(-1, 0, -0.35), flex=95, hint=(0.35, -1, 0.05)))
     else: H = handstand_hands(0.0, hint=(0.35, -1, 0.05))
     crown = skin("head", (0, -0.02, 1.69), (0, 0, 1))
     top = inv_key(0, H, pose=sym({**INV, "thigh.L": (-0.035, 0, -1), "shin.L": (-0.01, 0, -1)}))   # Beine geschlossen

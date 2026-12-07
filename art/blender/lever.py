@@ -234,7 +234,7 @@ OVER = [0.0]          # größte Überdehnung eines IK-Ziels (Hand/Fuß erreicht
 # gelenk: Grad über der Gelenkgrenze · sprung: Grad je Bild (Sprung und Kippen) · griff, selbst, eindringen, auflage: m
 # symmetrie: Grad links ↔ rechts
 RULES = dict(gelenk=25, sprung=15, griff=0.03, selbst=0.05, symmetrie=8, eindringen=0.03, auflage=0.045, schulter=15, glieder=0.02,
-             achse=0.005, achse_hand=0.012)
+             achse=0.005, achse_hand=0.012, handgelenk=10)
 # achse: Mittellinie einer Stange/eines Holms höchstens so tief unter der Haut (m). Die Abstandsprüfung „eindringen“
 # sieht dünne Geräte nicht: bei 1,7 cm Radius steckt kein Hautpunkt 3 cm tief in der Stange, auch wenn sie ganz durch
 # den Oberschenkel geht. achse_hand: im Griff liegt die Achse in der hohlen Faust, nicht im Fleisch der Hand.
@@ -1065,6 +1065,9 @@ else:
         # Abnahme-Regeln: nur was alle erfüllt, wird gerendert (clips.sh bricht sonst ab)
         fails = []
         if bad and bad[0][1][0] > RULES["gelenk"]: fails.append(f"Gelenk {bad[0][0]} +{bad[0][1][0]:.0f}°")
+        # Handgelenk enger: seitlich abgeknickte Hände sehen sofort verdreht aus (Dips, Ringe, Handstand an der Wand)
+        hb = [(k, v) for k, v in bad if k.startswith("hand.") and v[0] > EX.get("handgelenk", RULES["handgelenk"])]
+        if hb: fails.append(f"Handgelenk {hb[0][0]} +{hb[0][1][0]:.0f}° @{hb[0][1][1]}")
         jmax = max(jumps.items(), key=lambda x: x[1][0], default=(None, (0, 0)))
         if jmax[1][0] > EX.get("tempo", RULES["sprung"]):   # tempo: begründete Ausnahme der Übung (sehr viel Bewegung in 2 s)
             fails.append(f"Sprung {jmax[0]} {jmax[1][0]:.0f}° je Bild @{jmax[1][1]}")
