@@ -77,6 +77,7 @@ export const skills = {
   reachedSub: 'Geschafft – als Ziel weiter verfeinern',
   canDo: 'Kann ich schon',
   canDoTitle: '{name} schon erreicht?',
+  showcase: 'Ziel: {name}, Bewegung als 3D-Figur, mit einem Finger drehen',
   canDoMessage: 'Lever setzt {list} auf die letzte Stufe. Zurück geht es jederzeit in der Leiter.',
   canDoOk: 'Als erreicht markieren',
   reason: {

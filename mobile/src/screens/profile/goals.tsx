@@ -7,20 +7,13 @@ import * as L from '@lever/core/logic.ts'
 import { catalogData } from '@lever/core/data.ts'
 import { t as tr } from '@lever/core/i18n/index.ts'
 import { toast } from '@lever/core/toast.ts'
-import type { Training } from '@lever/core/useTraining.ts'
-import type { Exercise, Region } from '@lever/domain/model.ts'
+import type { Region } from '@lever/domain/model.ts'
 import type { SkillSuggestion } from '@lever/domain/assessment.ts'
 import { hasClip, SectionTitle, SheetScreen, Text } from '@/ui'
 import { useApp } from '@/state/app'
 import { NextFooter, Tiles, type Tile } from './parts'
 import { blurb, useProfile, type Next } from './shared'
 
-/** Bild eines Skills: die schwerste Stufe seiner Ziel-Leitern mit Clip (sonst die letzte) */
-function skillExercise(ix: Training['ix'], targets: string[]): Exercise | undefined {
-  const steps = targets.flatMap(pid => ix.progressions.get(pid)?.steps ?? [])
-  const withClip = [...steps].reverse().find(st => hasClip(st.exercise))
-  return ix.exercises.get((withClip ?? steps[steps.length - 1])?.exercise ?? '')
-}
 const REGION_ORDER = ['pull', 'push', 'legs', 'core']
 
 export function GoalsPage({ next }: { next?: Next }) {
@@ -38,7 +31,7 @@ export function GoalsPage({ next }: { next?: Next }) {
     const on = profile.goals.includes(c.skill)
     return {
       id: c.skill, title: c.name, subtitle: blurb(`profile.goals.blurb.${c.skill}`), detail: detail(c),
-      accent: !c.reached && c.tier === 'next' && !c.after, exercise: skillExercise(t.ix, skill.targets), on,
+      accent: !c.reached && c.tier === 'next' && !c.after, exercise: L.skillShowcase(t.ix, skill, hasClip), on,
       // erreichte Skills sind kein Ziel mehr – nur abwählen, falls noch gewählt
       locked: c.reached && !on,
       region: t.ix.progressions.get(skill.targets[0])?.region ?? 'core', reached: c.reached,

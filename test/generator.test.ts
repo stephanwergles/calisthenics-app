@@ -149,3 +149,40 @@ test('Erreichtes Ziel (L-Sit auf der letzten Stufe): einmal pro Woche halten, ke
   const done = generatePlan(data, { ...base, current: { 'l-sit': lsit.steps.length - 1 } })
   assert.equal(count(done), 1, `L-Sit ${count(done)}× statt 1×`)
 })
+
+test('Pausierte Leitern werden nicht eingeplant, auch nicht beim Auffüllen', () => {
+  for (const { input } of CASES.slice(0, 60)) {
+    const paused = data.catalog.progressions.filter((_, i) => i % 3 === 0).map(p => p.id)
+    const plan = generatePlan(data, { ...input, paused })
+    for (const s of slots(plan)) assert.ok(!paused.includes(s.progression), `${s.progression} ist pausiert`)
+  }
+})
+
+const TODAY: GeneratorInput = { skills: ['muscle-up', 'handstand', 'elbow-lever', 'front-lever', 'pistol'], split: 'ppl-3',
+  equipment: [...EQUIP, 'pole', 'ab-wheel'], days: ['mon', 'wed', 'sun'], minutes: 75,
+  current: { 'pull-up': 3, dip: 3, 'l-sit': 4, handstand: 1, 'muscle-up-transition': 1, row: 1 } }
+
+test('Erfüllte Voraussetzungen bleiben mit wenigen Sätzen im Plan (Klimmzüge/Dips mit Gewicht für den Muscle-up)', () => {
+  const plan = generatePlan(data, TODAY)
+  for (const pid of ['pull-up', 'dip']) {
+    const s = slots(plan).find(x => x.progression === pid)
+    assert.ok(s, `${pid} fehlt`)
+    assert.ok(s!.sets <= 3, `${pid}: ${s!.sets} Sätze`)
+  }
+})
+
+test('Halte-Skill (Handstand) zusätzlich kurz an einem Tag mit anderem Thema', () => {
+  const plan = generatePlan(data, TODAY)
+  const hs = slots(plan).filter(s => s.progression === 'handstand')
+  assert.ok(hs.length >= 2, `Handstand ${hs.length}× pro Woche`)
+  assert.ok(new Set(hs.map(s => s.day)).size === hs.length, 'an verschiedenen Tagen')
+})
+
+test('Auffüllen: höchstens zwei Rumpf-Übungen je Tag (außer der Plan braucht sie)', () => {
+  for (const { input, plan } of CASES) {
+    for (const d of plan.days) {
+      const filled = d.slots.filter(s => s.block === 'core' && s.reason.startsWith('Ergänzung'))
+      assert.ok(filled.length <= 2, `${JSON.stringify(input.skills)} ${d.day}: ${filled.length} Rumpf-Ergänzungen`)
+    }
+  }
+})

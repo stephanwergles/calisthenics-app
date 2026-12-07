@@ -31,7 +31,8 @@ npm run import:v1 -- <v1-export.json> <email>   # Trainingshistorie übernehmen
 | `mobile/` | Expo-App (iOS): Oberfläche, Plattform-Adapter, Release – siehe `mobile/README.md` |
 | `src/core/` | Gemeinsamer Kern für App und Server: `logic.ts` (reine Trainingslogik, getestet), `useTraining.ts` (Zustand + Sync-Ablauf), `api.ts` (Server-Aufrufe, Konfliktregel), `i18n/`, `platform.ts` (Adapter-Schnittstelle) |
 | `src/sync/` | Sync-Endpunkt `POST /api/sync` (`endpoint.ts`) und die reinen Umrechnungen App ↔ Payload (`convert.ts`, getestet) |
-| `public/clips`, `public/clip-stills` | 3D-Übungsclips und Standbilder (die App bündelt sie) |
+| `public/3d` | Echtzeit-3D: Figur (`figure.glb`), Bewegung je Übung (`anim/<id>.glb`), Kameras (`index.json`) – die App bündelt sie |
+| `public/clips`, `public/clip-stills` | gerenderte Clips (Quelle der Standbilder) und Standbilder für Listen und Kacheln |
 | `src/domain/model.ts` | Datenmodell. Leitregel: Jede Referenz über eine **stabile ID**, nie über eine Position |
 | `src/seed/catalog.json` | Katalog: 47 Übungen, 24 Progressionen, 3 Workouts, Wochenplan |
 | `src/collections/`, `src/globals/` | Payload-Collections; Katalog-IDs sind die Slugs aus dem Katalog |
@@ -77,25 +78,30 @@ Grafiken entstehen per Skript in Blender (headless, `art/vendor/Blender.app`, ni
 | `art/blender/lever.py` | Übungsclips und Körperkarte aus den **Human Base Meshes** (Blender Foundation, CC0): realistischer Körper, per Skript athletischer geformt, eigenes Skelett, Posing-Werkzeuge (IK, Platzierung, Prüfung) |
 | `art/blender/moves.py` | Die Übungen als Schlüsselposen, eine Funktion je Katalog-ID |
 | `art/blender/clips.sh` | Rendert und kodiert Clips nach `public/clips/<id>.mp4` |
+| `art/blender/export3d.sh` | Exportiert Figur und Bewegungen nach `public/3d` (nur was die Prüfung besteht) |
 
 ### Übungsclips
 
 Jede Übung aus `src/seed/catalog.json` hat einen 2-Sekunden-Loop (48 Bilder, 24 fps, 800×600,
 Hintergrund `#1a1a1a` eingebrannt) unter `public/clips/<exercise-id>.mp4`.
 
-**In der App:** `npm run clips:stills` erzeugt mit ffmpeg je Clip ein Standbild
-`public/clip-stills/<id>.jpg` (Schlüsselposition nach 1 s, nur wenn es fehlt oder älter als der
-Clip ist – **mitcommitten**). Die Expo-App bündelt Clips und Standbilder automatisch
-(`mobile/scripts/media.js`): Training zeigt den Loop, Listen und Kacheln das Standbild; ohne Clip
-bleibt die Skizze.
+**In der App:** Die Übung läuft als drehbare 3D-Figur (three.js auf WebGPU, `mobile/src/ui/figure3d.tsx`),
+nicht als Video – ein Videoplayer übernahm auf iOS die Audio-Sitzung und pausierte Musik im Hintergrund.
+`art/blender/export3d.sh [<id> …]` schreibt Figur und Bewegungen nach `public/3d` (**mitcommitten**).
+Listen und Kacheln zeigen weiter Standbilder: `npm run clips:stills` erzeugt mit ffmpeg je Clip
+`public/clip-stills/<id>.jpg` (Schlüsselposition nach 1 s, nur wenn es fehlt oder älter als der Clip ist –
+**mitcommitten**). `mobile/scripts/media.js` bündelt beides automatisch; ohne 3D bleibt das Standbild bzw. die Skizze.
+Ändert sich eine Bewegung, Clip und 3D neu erzeugen, damit Standbild und Figur zusammenpassen.
 
 ```bash
-art/blender/clips.sh pull-up muscle-up      # rendern (Cycles/Metal, ~5 min je Clip) + kodieren
+art/blender/export3d.sh pull-up muscle-up   # 3D für die App (Prüfung + Export, ~30 s je Übung)
+art/blender/clips.sh pull-up muscle-up      # Clip fürs Standbild (Cycles/Metal, ~5 min je Clip) + kodieren
 ```
 
 Einzeln über `lever.py -- <modus> <id> <ordner>` (Aufruf oben in der Datei):
 `still` rendert jede Schlüsselpose, `check` rendert nichts und meldet je Bild Durchdringungen
-(Boden, Stange, Kasten …), Reichweite der Hände/Füße und die betroffene Körperpartie,
+(Boden, Stange, Kasten …; bei Stangen und Holmen zusätzlich, ob die Mittellinie im Körper liegt – sonst
+fiele eine dünne Stange quer durch den Oberschenkel nicht auf), Reichweite der Hände/Füße und die betroffene Körperpartie,
 `clip` die 48 Bilder. `LEVER_CAM="x,y,z,zx,zy,zz"` setzt eine Kontrollkamera.
 
 Eine Übung in `moves.py` liefert `keys` (Schlüsselposen, der Clip läuft 0 → letzte → 0, Muscle-up

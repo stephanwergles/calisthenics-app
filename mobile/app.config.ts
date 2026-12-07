@@ -44,9 +44,10 @@ const config: ExpoConfig = {
     'expo-secure-store',
     'expo-localization',
     ['expo-audio', { microphonePermission: false }],
-    'expo-video',
     'expo-sharing',
     'expo-apple-authentication',
+    // 3D-Figuren: WebGPU (Dawn → Metal); schaltet im Simulator die Metal-Validierung ab
+    'react-native-webgpu',
     ['expo-notifications', { color: '#D4FF3A' }],
     // Live Activity (Sperrbildschirm/Dynamic Island) – das Layout registriert src/live/session-activity.tsx zur Laufzeit
     ['expo-widgets', {}],

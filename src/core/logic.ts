@@ -886,6 +886,7 @@ export function generatorInput(ix: Index, user: UserState, skills: Skill[], spli
     current: stepIndexes(ix, user),
     // Leitern des aktuellen Plans (Wochenplan) – der Generator behält sie nach Möglichkeit
     keep: [...new Set(Object.values(ix.catalog.weekplan).flatMap(id => (id ? ix.workouts.get(id)?.slots.map(s => s.progression) ?? [] : [])))],
+    ...(user.paused?.length ? { paused: [...user.paused] } : {}),
     // gewählte Vorlage, solange sie zur Zahl der Tage passt – sonst die naheliegendste
     split: splits.find(t => t.id === p.split && t.themes.length === p.days.length)?.id ?? suggestSplits(splits, p.days.length, regions)[0]?.id,
   }
@@ -1159,6 +1160,23 @@ export function workoutFromTemplate(ix: Index, tpl: Template): Workout {
 export const LEVEL_LABEL: Record<Template['level'], string> = labels(['beginner', 'intermediate', 'advanced'] as const, k => `logic.level.${k}`)
 
 /* ── Skills-Übersicht ────────────────────────────────────────────────────── */
+
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+/** Übung, die den Skill selbst zeigt (Bild oben auf der Skill-Seite, Ziel-Kachel): gleiche ID wie der
+    Skill, sonst die schwerste Stufe der Ziel-Leitern, die so heißt wie er (auch mit Zusatz in Klammern:
+    „L-Sit (Parallettes)“, nicht „Handstand Kick-ups“), sonst
+    die letzte Stufe der ersten Ziel-Leiter. `has` filtert z. B. auf Übungen mit 3D-Bewegung. */
+export function skillShowcase(ix: Index, skill: Skill, has: (id: ExerciseId) => boolean = () => true): Exercise | undefined {
+  const own = ix.exercises.get(skill.id)
+  if (own && has(own.id)) return own
+  const ladders = skill.targets.map(pid => ix.progressions.get(pid)?.steps.map(s => s.exercise) ?? [])
+  const steps = ladders.flat().filter(id => ix.exercises.has(id))
+  const name = plain(skill.name)
+  const named = [...steps].reverse().find(id => has(id) && plain(ix.exercises.get(id)!.name.replace(/\s*\(.*\)\s*$/, '')) === name)
+  const last = [...(ladders.find(l => l.length) ?? [])].reverse().find(id => ix.exercises.has(id) && has(id))
+  const id = named ?? last ?? [...steps].reverse().find(has) ?? steps[steps.length - 1]
+  return id ? ix.exercises.get(id) : undefined
+}
 
 export interface SkillCard {
   skill: Skill; share: number; stage: string; current: string; lead?: ProgressionId

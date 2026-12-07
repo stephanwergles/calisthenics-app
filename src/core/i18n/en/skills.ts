@@ -80,6 +80,7 @@ export const skills: Shape<typeof de> = {
   reachedSub: 'Done – keep refining it as a goal',
   canDo: 'I can already do this',
   canDoTitle: 'Already reached {name}?',
+  showcase: 'Goal: {name}, movement as a 3D figure, drag to rotate',
   canDoMessage: 'Lever moves {list} to the last stage. You can always step back in the ladder.',
   canDoOk: 'Mark as reached',
   reason: {

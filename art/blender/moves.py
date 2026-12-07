@@ -124,7 +124,7 @@ def mu_keys(H):
                  hang=dict(ext=0.36, dy=0.2), hands=mu_hands(H, 0, (0.35, 0.3, -1))),
             dict(rot=(22, 0, 0), pose=OVER_BAR, hang=dict(sz=0.2, dy=0.1), hands=mu_hands(H, 0.6, (0.1, 1, -0.5))),
             dict(rot=(22, 0, 0), pose=OVER_BAR, hang=dict(sz=0.3, dy=0.0), hands=mu_hands(H, 1, (0.1, 1, -0.2))),
-            dict(rot=(8, 0, 0), pose=SUPPORT, hang=dict(ext=STRAIGHT, up=True, dy=-0.04), hands=mu_hands(H, 1, (0.1, 1, -0.2)))]
+            dict(rot=(15, 0, 0), pose=SUPPORT, hang=dict(ext=STRAIGHT, up=True, dy=0.0), hands=mu_hands(H, 1, (0.1, 1, -0.2)))]
 def muscle_up():          # follow: Kamera geht mit, die Figur füllt das Bild statt der ganzen Bahn
     return dict(hang_ex(mu_keys(PULL_H), sz=True, view=VIEW_PULL), follow=True, fit=0.9)
 def muscle_up_negative():
@@ -150,7 +150,7 @@ TUCK = sym({"spine": (0, -0.15, 1), "chest": (0, -0.05, 1), "neck": (0, -0.2, 1)
 def tuck_front_lever_row():
     """Waagerecht im Tuck, Hüfte zur Stange ziehen."""
     return hang_ex([dict(rot=(-90, 0, 0), pose=TUCK, hang=dict(ext=STRAIGHT), hint=(0.5, -0.4, -1)),
-                    dict(rot=(-90, 0, 0), pose=TUCK, hang=dict(ext=0.6, dy=0.24), hint=(0.4, -0.6, -1))],
+                    dict(rot=(-90, 0, 0), pose=TUCK, hang=dict(ext=0.68, dy=0.24), hint=(0.4, -0.6, -1))],
                    view=(-25, 6))
 
 # ── Hebel an der Stange: Front Lever (rücklings waagerecht), Back Lever (bäuchlings) ──
@@ -185,7 +185,11 @@ def skin_keys():                            # Hang → kopfüber gehockt → Ger
 # Korean Dip) – Ausnahme von der Schulterregel (RULES["schulter"]), Grad zusätzlich zur Toleranz
 DEEP = dict(schulter=45)
 def german_hang(): return dict(lever_ex(skin_keys()[1:]), **DEEP)          # aus der Umkehr langsam hinein und zurück
-def skin_the_cat(): return dict(lever_ex(skin_keys(), timing="pp"), tempo=19, **DEEP)   # 330° Drehung in 2 s: Füße schneller
+def skin_the_cat():   # 330° Drehung in 2 s: Füße schneller. Über den Tuck Front Lever (−90°): direkt vom Hang in die
+    k = skin_keys()    # Umkehr schwangen die Schienbeine durch die Stange
+    thread = sym({**TUCKED, **leg_angles(160, 140, abd=7, ankle=35)})   # Knie zur Brust, Füße weg von der Stange
+    # achse: die Fußspitze streift die Stange beim Durchfädeln (ein Bild, < 1 cm) – wie in echt, kein Durchgehen
+    return dict(lever_ex([k[0], com_hang(-90, TUCKED), com_hang(-135, thread), *k[1:]], timing="pp"), tempo=19, achse=0.005, **DEEP)
 def back_lever_ex(pose): return lever_ex([com_hang(-180, TUCKED), com_hang(-270, pose)])   # aus der Umkehr
 def tuck_back_lever(): return back_lever_ex(TUCKED)
 def adv_tuck_back_lever(): return back_lever_ex(ADV_TUCK)
@@ -210,7 +214,7 @@ def row_ex(top=40, grip=0.27, contact=(0, -0.2, 1.25), hint0=(0.5, -0.3, -1), hi
             for sy in (0.04, 0.8): box((sx, B.y + hy * sy, (B.z) / 2), (0.05, 0.05, B.z), coll="tischbein", bevel=0.004)
     else: bar(B.z, B.y)
     under = palm[2] < 0 and palm[1] > 0                                 # Untergriff (Bizeps-Curl)
-    hands = lambda hint: symh(dict(k=(grip, B.y, B.z + 0.03), hint=hint, palm=palm, flex=115, bar=("x", -1 if under else 1)))
+    hands = lambda hint: symh(dict(k=(grip, B.y, B.z + (0.03 if under else 0.03)), hint=hint, palm=palm, flex=115, bar=("x", -1 if under else 1)))
     k1["hands"] = hands(hint1)
     k0 = dict(rot=(top - 90, 0, 0), pose=PLANK, place=("pin", "ankle", HEEL), hands=hands(hint0))
     solve(k0, 0, top - 90, top - 90 - 60, m_arm(), STRAIGHT)
@@ -257,9 +261,10 @@ def straight_bar_dip():
     H = 1.42; bar(H, half=0.6)
     hands = lambda hint: symh(dict(k=(0.25, -0.04, H + 0.012), hdir=(0, -1, -0.8), palm=(0, 0.15, -1),
                                    flex=110, bar=("x", 1), hint=hint))
-    top = dict(rot=(8, 0, 0), pose={**SUPPORT, **DIP_LEGS}, place=("hang", dict(ext=STRAIGHT, up=True, dy=-0.03)),
+    # Stange liegt vor der Hüfte: oben leicht vorgelehnt, unten kippt der Oberkörper über die Stange, die Hüfte geht zurück
+    top = dict(rot=(15, 0, 0), pose={**SUPPORT, **DIP_LEGS}, place=("hang", dict(ext=STRAIGHT, up=True, dy=0.0)),
                hands=hands((0.05, 1, -0.2)))
-    bot = dict(rot=(32, 0, 0), pose={**SUPPORT, **DIP_LEGS}, place=("hang", dict(sz=0.12, dy=-0.12)), hands=hands((0.05, 1, -0.3)))
+    bot = dict(rot=(32, 0, 0), pose={**SUPPORT, **DIP_LEGS}, place=("hang", dict(sz=0.12, dy=0.12)), hands=hands((0.05, 1, -0.3)))
     return dict(keys=[hang_sz(top), bot], view=(-40, 8))
 
 # ── Liegestütz-Familie: Körper kippt um die Zehen ───────────────────────────
@@ -745,7 +750,7 @@ def flag_ex(stages, timing="hold", hands_z=(1.88, 0.95)):
 STAND_FLAG = sym({"thigh.L": (-0.03, 0, -1), "shin.L": (-0.02, 0, -1)})
 def vertical_flag(): return flag_ex([(0, STAND_FLAG, 0.3), (-180, STRAIGHT_LEGS, 0.42)], timing=(0.38, 0.2, 0.38))   # 180° Rolle
 def tuck_flag(): return dict(flag_ex([(-180, TUCKED, 0.42), (-90, TUCKED, 0.5)]), glieder=0.02)   # Knie liegen kopfüber am unteren Arm an
-def straddle_flag(): return flag_ex([(-180, STRADDLE, 0.42), (-90, STRADDLE, 0.5)])
+def straddle_flag(): return flag_ex([(-180, STRAIGHT_LEGS, 0.42), (-90, STRADDLE, 0.5)])   # kopfüber gegrätscht ginge ein Bein durch die Stange
 def human_flag(): return flag_ex([(-180, STRAIGHT_LEGS, 0.42), (-90, STRAIGHT_LEGS, 0.5)])
 
 # ── Pistol (alte Gelenkwinkel-Posen, Fuß verankert) ─────────────────────────
@@ -935,7 +940,8 @@ def tuck_planche_push_up():
     low = dict(up, place=("hang", dict(up["place"][1], sz=up["place"][1]["sz"] - 0.12, dy=up["place"][1]["dy"] - 0.05)))
     return dict(ex, keys=[up, low], timing="pp")
 def tuck_front_lever_raise():
-    return lever_ex([com_hang(-180, TUCKED), com_hang(-90, TUCKED)], timing="pp")
+    # aus dem gehockten Hang hoch in die Waagerechte – aus der Umkehr hinunter schwangen die Füße durch die Stange
+    return lever_ex([com_hang(-10, TUCKED), com_hang(-90, TUCKED)], timing="pp")
 def ice_cream_maker():
     top = hang_sz(dict(pose=TOP, place=("hang", dict(ext=0.42, dy=0.2)), hands=bar_hands(PULL_H, hint=(0.3, -0.6, -1))))
     return lever_ex([hang0(), top, com_hang(-90, TUCKED)], timing="pp")
@@ -1087,7 +1093,7 @@ def korean_dip_ex(timing):
     H = 1.1; bar(H, half=0.6)
     hands = lambda hint: symh(dict(k=(0.24, 0.0, H + 0.012), hdir=(0, -1, -0.7), palm=(0, 0, -1), flex=100, bar=("x", 1), hint=hint))
     sit = legs(85, 95, ankle=-10)
-    top = dict(rot=(8, 0, 0), pose={**SUPPORT, **sit}, place=("hang", dict(ext=STRAIGHT, up=True, dy=-0.16)), hands=hands((0.1, 1, -0.2)))
+    top = dict(rot=(8, 0, 0), pose={**SUPPORT, **sit}, place=("hang", dict(ext=STRAIGHT, up=True, dy=-0.21)), hands=hands((0.1, 1, -0.2)))
     bot = dict(rot=(30, 0, 0), pose={**SUPPORT, **sit, **sym({"clavicle.L": (1, 0.15, 0.1)})},
                place=("hang", dict(sz=0.05, dy=-0.3)), hands=hands((0.1, 1, 0.3)))
     return dict(keys=[hang_sz(top), bot], view=(-82, 8), timing=timing, **DEEP)   # seitlich: Stange hinter dem Gesäß sichtbar

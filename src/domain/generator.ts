@@ -3,13 +3,17 @@
    Datenbank, keine UI. Daten: src/seed/catalog.json, exercise-meta.json, skills.json.
 
    Ablauf
-   1. Slots sammeln (je Progression höchstens einmal pro Woche):
-      Skill-Leitern → Support-Leitern → unerfüllte Voraussetzungen → fehlende Grundmuster → Ausgleich Zug/Druck
+   1. Slots sammeln (je Progression höchstens einmal pro Woche, pausierte Leitern nie):
+      Skill-Leitern → Support-Leitern → unerfüllte Voraussetzungen → erfüllte Voraussetzungen halten (≤ 3 Sätze)
+      → fehlende Grundmuster → Ausgleich Zug/Druck
    2. Auf Tage verteilen (schwerste Skills zuerst): Skill an den Tag mit der längsten Pause davor,
       Support/Voraussetzung zum Tag ihres Skills, gleiche Region zusammen, Zug und Druck möglichst
       getrennt; hart: keine hohe Belastung derselben Sehne an zwei Kalender-Folgetagen
    Kontinuität: Leitern aus dem bisherigen Plan (input.keep) werden bei Grundmustern, Ausgleich und
    Auffüllen bevorzugt – ein Vorschlag streicht nur, was Ziele oder Zeitbudget verlangen
+   2b. Skills ein zweites Mal: an Tagen mit Platz; Halte-/Balance-Skills (Handstand, Krähe …) auch als kurze
+      Technik-Einheit an Tagen mit anderem Thema – Balance lernt man über Häufigkeit, nicht über Volumen
+   2c. Auffüllen, höchstens zwei Rumpf-Übungen je Tag
    3. Volumen aus den Stufen-Zielen, ans Zeitbudget angepasst (erst Sätze kürzen, dann Ausgleich und
       Grundmuster streichen – Skills bleiben)
    4. Reihenfolge je Einheit: Skill, Kraft, Rumpf, Zubehör */
@@ -31,6 +35,9 @@ const ALWAYS: Equipment[] = ['floor', 'wall']
 const WARMUP_MIN = 10
 const HIGH = 2                       // ab dieser Sehnenbelastung gilt die Folgetag-Regel
 const PUSH_PULL_RATIO = 1.5          // Sätze Zug : Druck höchstens so weit auseinander
+const HOLD_SETS = 3                  // erfüllte Voraussetzung halten: so viele Sätze (Kraft bleibt mit wenig Volumen)
+const PRACTICE_SETS = 3              // kurze Technik-Einheit eines Halte-Skills an einem Tag mit anderem Thema
+const CORE_PER_DAY = 2               // Auffüllen: höchstens so viele Rumpf-Übungen je Tag
 
 export interface GeneratorData {
   catalog: Catalog
@@ -115,6 +122,7 @@ export function generatePlan(data: GeneratorData, input: GeneratorInput): Genera
   const used = new Set<string>()
   const candidates: Candidate[] = []
   const keep = new Set(input.keep ?? [])
+  const paused = new Set(input.paused ?? [])
   const stepOf = (p: Progression) => Math.min(input.current[p.id] ?? 0, p.steps.length - 1)
   /** Ziel schon erreicht (alle Ziel-Leitern auf der letzten Stufe): einmal pro Woche halten,
       keine zweite Einheit und kein Auffüllen damit – die Zeit gehört den offenen Zielen */
@@ -130,29 +138,38 @@ export function generatePlan(data: GeneratorData, input: GeneratorInput): Genera
     }
     return null
   }
-  const add = (pid: string, kind: SlotKind, reason: string, skill?: string): boolean => {
+  const add = (pid: string, kind: SlotKind, reason: string, skill?: string, maxSets?: number): boolean => {
     if (used.has(pid)) return true
+    if (paused.has(pid)) return false
     const p = progressions.get(pid)
     if (!p) { warnings.push(`Leiter fehlt im Katalog: ${pid}`); return false }
     const r = resolve(p)
     if (!r) return false
     used.add(pid)
-    candidates.push({ progression: p, exercise: r.ex, meta: meta[r.ex.id], kind, reason, skill, sets: r.target.sets,
-      minutes: slotMinutes(r.ex, r.target, r.target.sets) })
+    const sets = Math.min(r.target.sets, maxSets ?? r.target.sets)
+    candidates.push({ progression: p, exercise: r.ex, meta: meta[r.ex.id], kind, reason, skill, sets,
+      minutes: slotMinutes(r.ex, r.target, sets) })
     return true
   }
 
   for (const s of skills) {
     const ok = s.targets.map(pid => add(pid, 'skill', s.name, s.id))
-    if (!ok.some(Boolean)) warnings.push(`${s.name}: mit dem vorhandenen Equipment nicht trainierbar`)
+    if (!ok.some(Boolean)) warnings.push(s.targets.every(pid => paused.has(pid))
+      ? `${s.name}: Leiter pausiert` : `${s.name}: mit dem vorhandenen Equipment nicht trainierbar`)
   }
   for (const s of skills) for (const pid of s.support) add(pid, 'support', `Unterstützt ${s.name}`, s.id)
   for (const s of skills) for (const pre of s.prerequisites) {
     if ((input.current[pre.progression] ?? 0) >= pre.minStep) continue
     const p = progressions.get(pre.progression)
     const goal = p ? exercises.get(p.steps[Math.min(pre.minStep, p.steps.length - 1)].exercise)?.name : pre.progression
-    if (!add(pre.progression, 'prerequisite', `Voraussetzung ${s.name}: ${goal}`, s.id))
+    if (!add(pre.progression, 'prerequisite', `Voraussetzung ${s.name}: ${goal}`, s.id) && !paused.has(pre.progression))
       warnings.push(`${s.name}: Voraussetzung ${goal} mit dem Equipment nicht trainierbar`)
+  }
+  // erfüllte Voraussetzungen halten (Klimmzüge/Dips mit Gewicht für den Muscle-up): sonst baut genau die Kraft ab,
+  // auf der das Ziel steht – mit wenigen Sätzen, die Zeit gehört den Skills
+  for (const s of skills) for (const pre of s.prerequisites) {
+    if ((input.current[pre.progression] ?? 0) < pre.minStep) continue
+    add(pre.progression, 'prerequisite', `Voraussetzung halten: ${s.name}`, s.id, HOLD_SETS)
   }
   // fehlende Grundmuster mit der leichtesten passenden Leiter auffüllen
   for (const pattern of BASE_PATTERNS) {
@@ -244,20 +261,37 @@ export function generatePlan(data: GeneratorData, input: GeneratorInput): Genera
   }
 
   /* ── 2b. Freie Zeit: Skills ein zweites Mal üben (Skill-Arbeit profitiert von Häufigkeit) ── */
+  // Halte-/Balance-Skill: Zeitübung ohne hohe Sehnenlast außer Handgelenk, nicht schwer – kurz geübt erholt man
+  // sich davon bis zum nächsten Tag; deshalb auch an Tagen mit anderem Thema (Handstand am Bein-Tag)
+  const practicable = (c: Candidate) => c.exercise.unit === 'seconds' && c.meta.difficulty <= 3
+    && (Object.entries(c.meta.stress) as [Tendon, number][]).every(([t, v]) => v < HIGH || t === 'wrist')
+  // an einem Folgetag liegt schon ein Skill derselben Region (Front Lever nach dem Muscle-up-Tag: nein)
+  const sameRegionSkillNear = (d: Weekday, c: Candidate) => days.filter(o => o !== d && adjacent(o, d))
+    .some(o => plan.get(o)!.some(x => x.kind === 'skill' && x.progression.region === c.progression.region))
   for (const d of days) {
+    let practiced = 0
     for (const s of skills) {
-      if (minutesOf(d) >= input.minutes * 0.6) break
       if (reached(s)) continue
       if (plan.get(d)!.some(x => x.skill === s.id && x.kind === 'skill')) continue
       const first = queue.find(x => x.kind === 'skill' && x.skill === s.id)
       if (!first) continue
       const t = first.progression.steps.find(x => x.exercise === first.exercise.id)!.target
-      const sets = Math.max(3, t.sets - 1)
-      const again: Candidate = { ...first, kind: 'skill', reason: `${s.name} · 2. Einheit`, sets, minutes: slotMinutes(first.exercise, t, sets) }
-      if (!allowed(d, again) || conflicts(d, again) || minutesOf(d) + again.minutes > input.minutes) continue
-      if (upper(again) && upperSkillNear(d) && days.length > 2) continue
-      if (!balanced(again.progression.region, again.sets)) continue
-      plan.get(d)!.push(again)
+      if (allowed(d, first)) {
+        if (minutesOf(d) >= input.minutes * 0.6) continue
+        const sets = Math.max(3, t.sets - 1)
+        const again: Candidate = { ...first, kind: 'skill', reason: `${s.name} · 2. Einheit`, sets, minutes: slotMinutes(first.exercise, t, sets) }
+        if (conflicts(d, again) || minutesOf(d) + again.minutes > input.minutes) continue
+        if (upper(again) && upperSkillNear(d) && days.length > 2) continue
+        if (!balanced(again.progression.region, again.sets)) continue
+        plan.get(d)!.push(again)
+      } else {
+        if (practiced >= 1 || !practicable(first) || !themeOf.size) continue
+        const sets = Math.min(PRACTICE_SETS, t.sets)
+        const short: Candidate = { ...first, kind: 'skill', reason: `${s.name} · Technik kurz`, sets, minutes: slotMinutes(first.exercise, t, sets) }
+        if (conflicts(d, short) || sameRegionSkillNear(d, short) || minutesOf(d) + short.minutes > input.minutes * 0.8) continue
+        if (!balanced(short.progression.region, short.sets)) continue
+        plan.get(d)!.push(short); practiced++
+      }
     }
   }
 
@@ -268,7 +302,7 @@ export function generatePlan(data: GeneratorData, input: GeneratorInput): Genera
   const goalLadders = new Set(skills.filter(sk => !reached(sk)).flatMap(sk => sk.targets))
   const otherSkills = new Set(data.skills.filter(sk => !input.skills.includes(sk.id)).flatMap(sk => sk.targets).filter(pid => !keep.has(pid)))
   // Kondition (Burpees, Sprünge …) füllt keine Kraftpläne auf – dafür sind Runden-Blöcke da
-  const extras = catalog.progressions.filter(p => !otherSkills.has(p.id)).flatMap(p => {
+  const extras = catalog.progressions.filter(p => !otherSkills.has(p.id) && !paused.has(p.id)).flatMap(p => {
     const r = resolve(p)
     return r && meta[r.ex.id] && meta[r.ex.id].pattern !== 'conditioning' ? [{ p, r }] : []
   })
@@ -290,7 +324,8 @@ export function generatePlan(data: GeneratorData, input: GeneratorInput): Genera
           - Math.abs(m.difficulty - 3) - (m.pattern === 'isolation' ? 2 : 0) + (keep.has(p.id) ? 4 : 0)
         return { c, score }
       })
-      .filter(({ c }) => allowed(d, c) && !conflicts(d, c) && minutesOf(d) + c.minutes <= input.minutes && balanced(c.progression.region, c.sets))
+      .filter(({ c }) => allowed(d, c) && !conflicts(d, c) && minutesOf(d) + c.minutes <= input.minutes && balanced(c.progression.region, c.sets)
+        && (c.meta.pattern !== 'core' || here.filter(x => x.meta.pattern === 'core').length < CORE_PER_DAY))
       .sort((a, b) => b.score - a.score)[0]
     if (!pick) { open.delete(d); continue }
     used.add(pick.c.progression.id)

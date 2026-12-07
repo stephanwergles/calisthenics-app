@@ -751,3 +751,14 @@ test('Leiter-Suche: findet Übungen auch in Ergänzungs-Leitern, ohne Umlaute/Gr
   assert.ok(L.searchLadders(ix, user, 'KLIMMZUGE').length > 0 || L.searchLadders(ix, user, 'klimmzüge').length > 0)
   assert.deepEqual(L.searchLadders(ix, user, '   '), [])
 })
+
+test('Skill-Bild: eigene Übung, sonst gleichnamige Stufe, sonst letzte Stufe der ersten Ziel-Leiter', () => {
+  const skills = JSON.parse(readFileSync(new URL('../src/seed/skills.json', import.meta.url), 'utf8')).skills as import('../src/domain/model.ts').Skill[]
+  const show = (id: string, has?: (x: string) => boolean) => L.skillShowcase(ix, skills.find(s => s.id === id)!, has)?.id
+  assert.equal(show('muscle-up'), 'muscle-up')                  // gleiche ID
+  assert.equal(show('l-sit'), 'l-sit-parallettes')              // „L-Sit (Parallettes)“, nicht die V-Sit-Anbahnung danach
+  assert.equal(show('pistol'), 'pistol-squat')                  // „Pistol-Squat (frei)“
+  assert.equal(show('handstand'), 'handstand-free')             // „Handstand Kick-ups“ zählt nicht als gleichnamig
+  assert.equal(show('weighted-dip'), 'dip-weighted')            // letzte Stufe
+  assert.equal(show('muscle-up', x => x !== 'muscle-up'), 'chest-to-bar-pull-up') // ohne Bild: Stufe davor mit Bild
+})

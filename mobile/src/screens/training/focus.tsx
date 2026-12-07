@@ -161,7 +161,7 @@ export function FocusExercise({ slot, index, total }: { slot: L.SlotView; index:
               {/* Bild mit allem, was zur Übung gehört: Einordnung und Technik oben, Name und Muskeln unten
                   über einem Verlauf – so bleibt es auch über dem Erfassungs-Sheet sichtbar */}
               <View style={{ width: '100%', aspectRatio: 1, borderRadius: radius.card, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: color.card }}>
-                <ExerciseMedia exercise={ex} label={tr('training.focus.movement', { name: ex.name })} style={{ width: '100%', height: '100%', borderRadius: 0 }} />
+                <ExerciseMedia exercise={ex} interactive={false} label={tr('training.focus.movement', { name: ex.name })} style={{ width: '100%', height: '100%', borderRadius: 0 }} />
                 <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '55%' }}>
                   <Svg width="100%" height="100%" style={{ position: 'absolute' }}>
                     <Defs>

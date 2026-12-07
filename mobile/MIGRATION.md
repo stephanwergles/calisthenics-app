@@ -11,7 +11,7 @@ kommen aus dem gemeinsamen Kern `src/core` (Import `@lever/core/...`), nur die O
 - `src/state/app.tsx` – `useApp()`: `t` (Training), `ps` (Planvorschlag), `rest` (Pausen-Timer), Sprache, slots/Fokus, start/finish
 - `src/platform.ts` – Adapter für den Kern (SQLite, SecureStore, Netz, Benachrichtigungen, Ton, Haptik)
 - `src/navigation.tsx` – `formSheet()`, `modal()`, `stackScreenOptions`, `HeaderButton`/`CloseButton` (native Glas-Buttons)
-- Clips: `scripts/media.js` erzeugt `src/media/clips.generated.ts` aus `../public/clips` (läuft aus `app.config.ts`)
+- 3D und Standbilder: `scripts/media.js` erzeugt `src/media/clips.generated.ts` aus `../public/3d` und `../public/clip-stills` (läuft aus `app.config.ts`)
 
 ## Screens
 

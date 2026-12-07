@@ -1,23 +1,25 @@
-/* Übung zeigen: 3D-Clip (public/clips, gebündelt über src/media/clips.generated.ts), sonst die
-   Kreide-Skizze aus v1 (src/seed/sketches.json), sonst ein Symbol.
-   Der Clip läuft dreimal und bleibt dann auf der Schlüsselposition stehen (Strom sparen);
-   Tippen spielt ihn wieder ab. Mit „Bewegung reduzieren“ nur das Standbild. */
-import { useEffect, useRef, useState } from 'react'
-import { AccessibilityInfo, Pressable, View, type StyleProp, type ViewStyle } from 'react-native'
+/* Übung zeigen: 3D-Figur (public/3d, gebündelt über src/media/clips.generated.ts), sonst die
+   Kreide-Skizze aus v1 (src/seed/sketches.json), sonst ein Symbol. Kacheln und Listen zeigen das
+   Standbild (public/clip-stills) – eine 3D-Ansicht je Zeile wäre zu teuer.
+   Die Bewegung läuft dreimal und bleibt dann in der Schlüsselposition stehen (Strom sparen);
+   Tippen spielt sie wieder ab. Mit „Bewegung reduzieren“ nur die Schlüsselposition.
+   Kein Video mehr: ein Videoplayer übernimmt auf iOS die Audio-Sitzung und pausierte beim
+   Übungswechsel ab und an die Musik im Hintergrund. */
+import { useState } from 'react'
+import { View, type StyleProp, type ViewStyle } from 'react-native'
 import { Image } from 'expo-image'
-import { useEvent } from 'expo'
-import { useVideoPlayer, VideoView } from 'expo-video'
 import { SvgXml } from 'react-native-svg'
 import type { Exercise } from '@lever/domain/model.ts'
 import sketches from '@lever/seed/sketches.json'
-import { t } from '@lever/core/i18n/index.ts'
-import { CLIPS, STILLS } from '@/media/clips.generated'
+import { FIGURE, MOVES, STILLS } from '@/media/clips.generated'
+import { Figure3D } from './figure3d'
 import { Icon } from './icon'
 import { color, radius } from './theme'
 
 const SKETCHES = sketches as Record<string, string>
-export const hasClip = (id: string) => id in CLIPS
-export const hasStill = (id: string) => id in STILLS || id in CLIPS
+/** 3D-Bewegung vorhanden */
+export const hasClip = (id: string) => !!FIGURE && id in MOVES
+export const hasStill = (id: string) => id in STILLS
 
 /** v1-Skizze: CSS-Klassen (f = Figur, a = Gerät) in SVG-Attribute übersetzen */
 function sketchXml(id: string) {
@@ -34,9 +36,6 @@ export function Sketch({ id, style }: { id?: string; style?: StyleProp<ViewStyle
   if (!xml) return null
   return <View style={style} accessibilityElementsHidden><SvgXml xml={xml} width="100%" height="100%" /></View>
 }
-
-let reduceMotion = false
-void AccessibilityInfo.isReduceMotionEnabled().then(v => { reduceMotion = v }).catch(() => undefined)
 
 /** Standbild (Kacheln, Listen): Bild aus clip-stills, sonst Skizze, sonst Symbol */
 export function ExerciseStill({ exercise, style, size = 30 }: { exercise: Exercise; style?: StyleProp<ViewStyle>; size?: number }) {
@@ -56,43 +55,16 @@ export function ExerciseStill({ exercise, style, size = 30 }: { exercise: Exerci
 }
 
 const RUNS = 3
-/** Großes Übungsbild (Fokus-Screen): Clip mit Wiederholung, sonst Standbild/Skizze */
-export function ExerciseMedia({ exercise, style, label }: { exercise: Exercise; style?: StyleProp<ViewStyle>; label?: string }) {
-  const clip = CLIPS[exercise.id]
-  if (!clip) return <ExerciseStill exercise={exercise} style={[{ borderRadius: radius.card }, style]} size={44} />
-  return <Clip key={exercise.id} source={clip} style={style} label={label ?? exercise.name} />
-}
-
-function Clip({ source, style, label }: { source: number; style?: StyleProp<ViewStyle>; label: string }) {
-  const runs = useRef(0)
-  const [stopped, setStopped] = useState(false)
-  const player = useVideoPlayer(source, p => {
-    p.muted = true
-    p.loop = false
-    if (reduceMotion) { p.currentTime = 1; setStopped(true) } else p.play()
-  })
-  const { status } = useEvent(player, 'statusChange', { status: player.status })
-  useEffect(() => {
-    const sub = player.addListener('playToEnd', () => {
-      runs.current++
-      if (runs.current < RUNS) { player.currentTime = 0; player.play() } else { player.currentTime = 1; setStopped(true) }
-    })
-    return () => sub.remove()
-  }, [player])
-  const replay = () => {
-    if (!stopped) return
-    runs.current = 0; setStopped(false); player.currentTime = 0; player.play()
-  }
+/** Großes Übungsbild: 3D-Figur, sonst Standbild/Skizze. `interactive` = drehen und zoomen
+    (im Training aus, dort wechselt Wischen die Übung). Kann die Figur nicht laden: Standbild. */
+export function ExerciseMedia({ exercise, style, label, interactive = true }: { exercise: Exercise; style?: StyleProp<ViewStyle>; label?: string; interactive?: boolean }) {
+  const move = MOVES[exercise.id]
+  const [failed, setFailed] = useState(false)
+  if (!move || !FIGURE || failed) return <ExerciseStill exercise={exercise} style={[{ borderRadius: radius.card }, style]} size={44} />
   return (
-    <Pressable onPress={replay} accessibilityRole="image" accessibilityLabel={stopped ? t('app.replay', { label }) : label}
-      style={[{ overflow: 'hidden', borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: color.card }, style]}>
-      <VideoView player={player} nativeControls={false} contentFit="cover" allowsPictureInPicture={false}
-        style={{ width: '100%', height: '100%', opacity: status === 'readyToPlay' ? 1 : 0 }} />
-      {stopped && (
-        <View style={{ position: 'absolute', right: 12, bottom: 12, width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name="undo" size={16} />
-        </View>
-      )}
-    </Pressable>
+    <View style={[{ overflow: 'hidden', borderRadius: radius.card, borderCurve: 'continuous', backgroundColor: color.card }, style]}>
+      <Figure3D key={exercise.id} source={move.source} figure={FIGURE} camera={move.camera} runs={RUNS} interactive={interactive}
+        label={label ?? exercise.name} style={{ flex: 1 }} onError={() => setFailed(true)} />
+    </View>
   )
 }

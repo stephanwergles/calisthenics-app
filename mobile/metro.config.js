@@ -12,12 +12,18 @@ const shared = [path.join(repoRoot, 'src'), path.join(repoRoot, 'public')]
 
 const config = getDefaultConfig(projectRoot)
 config.watchFolders = [...(config.watchFolders ?? []), ...shared]
+// 3D-Figur und Bewegungen (public/3d) als Asset bündeln
+config.resolver.assetExts = [...config.resolver.assetExts, 'glb']
 
 const isBare = name => !name.startsWith('.') && !name.startsWith('/') && !name.startsWith('@lever/')
 const fromShared = origin => shared.some(dir => origin.startsWith(dir + path.sep))
 const appEntry = path.join(projectRoot, 'package.json')
 
+// three.js nur als WebGPU-Build (react-native-webgpu) – auch Addons, die 'three' importieren
+const threeWebgpu = path.join(projectRoot, 'node_modules/three/build/three.webgpu.js') // three exportiert package.json nicht
+
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (moduleName === 'three' || moduleName === 'three/webgpu') return { filePath: threeWebgpu, type: 'sourceFile' }
   // @lever/* → Repo-src (gemeinsamer Kern), z. B. '@lever/core/logic.ts'
   if (moduleName.startsWith('@lever/')) {
     return context.resolveRequest(context, path.join(repoRoot, 'src', moduleName.slice('@lever/'.length)), platform)

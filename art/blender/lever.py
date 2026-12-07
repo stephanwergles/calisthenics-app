@@ -16,6 +16,7 @@ und posiert über Gelenkwinkel in Weltachsen. Figur blickt nach -Y, +X = ihre li
 import bpy, math, os, sys
 from mathutils import Matrix, Quaternion, Vector
 from mathutils.geometry import intersect_point_line
+from mathutils.bvhtree import BVHTree
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else ["still", "pistol", "/tmp/lever"]
 MODE, ARG, OUT = args[0], args[1], args[2]
@@ -232,7 +233,11 @@ STRAIGHT = 0.985
 OVER = [0.0]          # größte Überdehnung eines IK-Ziels (Hand/Fuß erreicht ihr Ziel nicht) im Bild
 # gelenk: Grad über der Gelenkgrenze · sprung: Grad je Bild (Sprung und Kippen) · griff, selbst, eindringen, auflage: m
 # symmetrie: Grad links ↔ rechts
-RULES = dict(gelenk=25, sprung=15, griff=0.03, selbst=0.05, symmetrie=8, eindringen=0.03, auflage=0.045, schulter=15, glieder=0.02)
+RULES = dict(gelenk=25, sprung=15, griff=0.03, selbst=0.05, symmetrie=8, eindringen=0.03, auflage=0.045, schulter=15, glieder=0.02,
+             achse=0.005, achse_hand=0.012)
+# achse: Mittellinie einer Stange/eines Holms höchstens so tief unter der Haut (m). Die Abstandsprüfung „eindringen“
+# sieht dünne Geräte nicht: bei 1,7 cm Radius steckt kein Hautpunkt 3 cm tief in der Stange, auch wenn sie ganz durch
+# den Oberschenkel geht. achse_hand: im Griff liegt die Achse in der hohlen Faust, nicht im Fleisch der Hand.
 RAW = []              # Gelenkverstöße der Rohpose im zuletzt gesetzten Bild (vor dem Begrenzen)
 HINGE_OUT = {}        # Scharnierachsen (Körperraum) der zuletzt gesetzten Pose, je Unterarm/Unterschenkel
 
@@ -549,6 +554,34 @@ def _main_group(v):
     g = max(v.groups, key=lambda g: g.weight, default=None)
     return _gnames[g.group] if g else ""
 HANDV = np.array([_main_group(v).split(".")[0] in ("hand", "fingers") for v in body.data.vertices])
+_RAYS = [Vector(d).normalized() for d in ((0.31, 0.17, 0.93), (-0.83, 0.47, -0.29), (0.11, -0.95, 0.28))]
+def _inside(tree, q):
+    """Strahl-Parität (Mehrheit aus drei schrägen Richtungen) – die Normale allein täuscht in Falten (Faust, Achsel)."""
+    votes = 0
+    for d in _RAYS:
+        o, n = q.copy(), 0
+        while n < 40:
+            hit, _, _, dist = tree.ray_cast(o, d, 3.0)
+            if hit is None: break
+            n += 1; o = hit + d * 1e-4
+        votes += n % 2
+    return votes >= 2
+def axis_in_body(P, step=0.006):
+    """Tiefste Stelle, an der die Mittellinie eines Zylinder-Geräts im Körper liegt: (Tiefe m, Gerät, Körperteil).
+    Innen = der nächste Oberflächenpunkt hat seine Normale vom Punkt weg. Folgt auch an Knochen gehängten Geräten."""
+    if not AXES: return (0.0, "", "")
+    dg = bpy.context.evaluated_depsgraph_get(); ev = body.evaluated_get(dg)
+    tree = BVHTree.FromObject(ev, dg); Mi = ev.matrix_world.inverted()
+    worst = (0.0, "", "")
+    for name, o, L in AXES:
+        M = o.matrix_world; n = max(2, int(L / step))
+        for i in range(n + 1):
+            p = M @ Vector((0, 0, -L / 2 + L * i / n)); q = Mi @ p
+            loc, nrm, _, dist = tree.find_nearest(q, 0.2)
+            if loc is None or (q - loc).dot(nrm) >= 0 or dist <= worst[0] or not _inside(tree, q): continue
+            part = GROUPV[int(np.argmin(((P - np.array(p[:])) ** 2).sum(1)))]
+            worst = (dist, name, part)
+    return worst
 GROUPV = [_main_group(v) for v in body.data.vertices]
 FOOTV = np.array([_main_group(v).split(".")[0] == "foot" for v in body.data.vertices])
 
@@ -559,6 +592,7 @@ WOOD = material("wood", srgb("#4a443c"), 0.6)          # Kasten, Wand, Polster: 
 BAND = material("band", srgb("#d4ff3a"), 0.55, emit=0.15)
 CLOTH = material("cloth", srgb("#6a6762"), 0.95)
 COLL = []             # Kollisionsprüfung: (name, sdf(P)→Abstand, Hände ausnehmen)
+AXES = []             # Zylinder-Geräte (name, Objekt, Länge): Mittellinie darf nicht im Körper liegen (achse_im_koerper)
 DYN = []              # pro Bild nachgeführte Teile (Band, Ringe, Gewicht)
 FRAME = []            # zusätzliche Punkte für den Bildausschnitt
 
@@ -579,7 +613,7 @@ def cyl(a, b, r, mat=STEEL, coll=None, verts=48):
     bpy.ops.mesh.primitive_cylinder_add(radius=r, depth=d.length, location=(a + b) / 2, vertices=verts)
     o = bpy.context.object; o.rotation_mode = "QUATERNION"; o.rotation_quaternion = Z.rotation_difference(d.normalized())
     bpy.ops.object.shade_smooth(); paint(o, mat)
-    if coll: COLL.append((coll, sdf_seg(a, b, r), True))
+    if coll: COLL.append((coll, sdf_seg(a, b, r), True)); AXES.append((coll, o, d.length))
     return o
 def box(c, size, mat=WOOD, coll="box", bevel=0.012):
     bpy.ops.mesh.primitive_cube_add(size=1, location=c); o = bpy.context.object; o.scale = size
@@ -971,6 +1005,7 @@ else:
     if MODE == "check":                    # ohne Rendern: Durchdringungen, Bodenkontakt, Reichweite pro Bild
         worst = {}; prev = {}; gelenk = {}; griff = [0.0, 0]; steps = {}
         selbst = [0.0, 0, ""]; symm = [0.0, 0, ""]; schulter = [-99.0, 0, ""]; glieder = [0.0, 0, ""]
+        achse = [0.0, 0, "", ""]; achse_hand = [0.0, 0, "", ""]
         # Symmetrie nur prüfen, wenn die Schlüsselposen selbst beidseitig gleich sind (Archer, Pistol … sind es nicht)
         key_sym = 0.0
         for kk_ in keys:
@@ -1004,6 +1039,10 @@ else:
                 key = f"{b}:{k}"
                 if over > gelenk.get(key, (0,))[0]: gelenk[key] = (over, i, v)
             P = mesh_np()
+            ad, an_, ap = axis_in_body(P)
+            if ad:
+                slot = achse_hand if ap.split(".")[0] in ("hand", "fingers") else achse
+                if ad > slot[0]: slot[:] = [ad, i, an_, ap]
             row = {"boden": P[:, 2].min(), "reichweite": -OVER[0]}; where = {"boden": GROUPV[int(P[:, 2].argmin())]}
             for name, f, grip in COLL:
                 d = f(P); d[HANDV & grip] = 9
@@ -1032,6 +1071,12 @@ else:
         tmax = max(twists.items(), key=lambda x: x[1][0], default=(None, (0, 0)))
         if tmax[1][0] > EX.get("tempo", RULES["sprung"]): fails.append(f"Kippen {tmax[0]} {tmax[1][0]:.0f}° je Bild @{tmax[1][1]}")
         if griff[0] > RULES["griff"]: fails.append(f"Griff {griff[0] * 100:.1f} cm daneben")
+        print("ACHSE", ARG, f"{achse[0] * 100:.1f}cm@{achse[1]}({achse[2]} in {achse[3]})",
+              "HAND", f"{achse_hand[0] * 100:.1f}cm@{achse_hand[1]}({achse_hand[2]} in {achse_hand[3]})")
+        if achse[0] > RULES["achse"] + EX.get("achse", 0):     # Gerät durch den Körper (Stange durch Brust/Bein)
+            fails.append(f"{achse[2]} durch {achse[3]} {achse[0] * 100:.1f} cm @{achse[1]}")
+        if achse_hand[0] > RULES["achse_hand"]:                 # Stange durch die Hand statt in der Faust
+            fails.append(f"{achse_hand[2]} durch {achse_hand[3]} {achse_hand[0] * 100:.1f} cm @{achse_hand[1]}")
         print("GLIEDER", ARG, f"{glieder[0] * 100:.1f}cm@{glieder[1]}({glieder[2]})")
         if glieder[0] > RULES["glieder"] + EX.get("glieder", 0):   # Arm durch Bein (Ausnahme nur begründet, z. B. Hände auf den Knien)
             fails.append(f"Arm durch Bein {glieder[2]} {glieder[0] * 100:.1f} cm @{glieder[1]}")

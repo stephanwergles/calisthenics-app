@@ -336,6 +336,8 @@ export interface GeneratorInput {
   /** Leitern aus dem bisherigen Plan: beim Auffüllen bevorzugt, damit ein Vorschlag nicht ohne Not
       Gewohntes streicht (Kontinuität); fehlt = keine Vorliebe */
   keep?: ProgressionId[];
+  /** pausierte Leitern (Verletzung, fehlendes Gerät): werden nicht eingeplant */
+  paused?: ProgressionId[];
 }
 
 export type SlotKind = "skill" | "support" | "prerequisite" | "base" | "balance";

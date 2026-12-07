@@ -1,6 +1,7 @@
 /* Skill-Seite (Push im Skills-Tab). Aufbau von außen nach innen, damit klar bleibt, was sich
    worauf bezieht:
-   1. der Skill selbst – Name, ein Satz, Ziel-Aktionen (Ziel wählen, „Kann ich schon“), Stand
+   1. der Skill selbst – Name, ein Satz, die Ziel-Übung als drehbare 3D-Figur, Ziel-Aktionen (Ziel wählen,
+      „Kann ich schon“), Stand
    2. Voraussetzungen – was vorher sitzen muss
    3. „So lernst du ihn“ – die Stufen der Ziel-Leiter(n) als nummerierte Schritte, aktuelle markiert
    4. „Ergänzend trainieren“ – unterstützende Leitern, benannt nach ihrer aktuellen Übung
@@ -40,6 +41,8 @@ export function SkillPage({ id }: { id: string }) {
     return { pid: x.progression, need, name, done, now: stepLine(t, x.progression).step.exercise.name }
   })
   const blocked = full && !card.goal
+  // der Skill selbst als Figur (z. B. Freier Handstand) – die Stufen darunter zeigen den Weg dorthin
+  const showcase = L.skillShowcase(t.ix, sk, hasClip)
   const pct = Math.round(card.share * 100)
   const single = ladders.length === 1 ? ladders[0].step : null
   // „Stufe 1 von 3“ bei einer Leiter, sonst Prozent über alle Ziel-Leitern
@@ -58,7 +61,13 @@ export function SkillPage({ id }: { id: string }) {
 
   return (
     <SheetScreen title={sk.name} sub={blurb(`profile.goals.blurb.${sk.id}`)}>
-      {/* 1 · der Skill: Ziel-Aktionen direkt unter dem Namen, dann der Stand */}
+      {/* 1 · der Skill: Ziel-Übung als Figur, Ziel-Aktionen, dann der Stand */}
+      {showcase && hasClip(showcase.id) && (
+        <View style={{ gap: 6 }}>
+          <ExerciseMedia exercise={showcase} label={tr('skills.showcase', { name: showcase.name })} style={{ height: 280 }} />
+          {showcase.name !== sk.name && <Text variant="small" style={{ textAlign: 'center' }}>{showcase.name}</Text>}
+        </View>
+      )}
       <View style={{ gap: 10 }}>
         <Button variant={card.goal ? 'secondary' : 'primary'} icon={card.goal ? 'minus' : blocked ? undefined : 'target'} disabled={blocked}
           title={card.goal ? tr('skills.removeGoal') : blocked ? tr('skills.goalsFull') : tr('skills.setGoal')}
