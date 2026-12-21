@@ -1,14 +1,15 @@
 /* Bausteine des Trainings-Bereichs (Fokus, Satz-Sheet, Übungsplan, Abschluss): Gerüst für
-   Form-Sheets mit Glas-Hintergrund, Satz-Kacheln, Notizfeld, Checklisten-Gruppe, Übungszeile. */
+   Form-Sheets mit Glas-Hintergrund, Satz-Kacheln, Notizfeld, Checklisten-Gruppe, Übungszeile,
+   Ziel-Anzeige und das ⋯-Menü im Inhalt (natives Aktionsblatt). */
 import { useState, type ComponentRef, type Ref } from 'react'
-import { Pressable, ScrollView, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native'
+import { ActionSheetIOS, Pressable, ScrollView, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router } from 'expo-router'
 import * as L from '@lever/core/logic.ts'
 import { platform } from '@lever/core/platform.ts'
 import { t as tr } from '@lever/core/i18n/index.ts'
 import { useApp } from '@/state/app'
-import { color, ExerciseStill, font, GUTTER, hasClip, Icon, radius, space, Text, type IconName } from '@/ui'
+import { choose, color, ExerciseStill, font, GUTTER, hasClip, Icon, radius, space, Text, type IconName } from '@/ui'
 
 const haptic = () => platform().signals.haptic('tap')
 
@@ -56,73 +57,124 @@ export function NoteInput({ label, style, ...rest }: TextInputProps & { label: s
   )
 }
 
-/** Satz-Kacheln: erfasste Werte (Kreide), aktueller Satz (Volt-Rand), offene Sätze; dazu Satzzahl −/+.
-    Tipp auf eine Kachel öffnet das Satz-Sheet. */
-export function SetTiles({ slot, setNo }: { slot: L.SlotView; setNo: number | null }) {
-  const { t } = useApp()
-  const ex = slot.step.exercise
-  const bars = Math.max(slot.planned, ...slot.sets.map(x => x.set))
-  const canRemove = slot.planned > Math.max(1, ...slot.sets.map(x => x.set))
-  const open = (n: number) => router.push({ pathname: '/set', params: { pid: slot.pid, setNo: String(n) } })
+export interface MenuAction { title: string; onPress: () => void; destructive?: boolean }
+/** ⋯-Menü im Inhalt (Training): auf iOS das native Aktionsblatt, sonst die Auswahl als Dialog */
+export function showMenu(title: string, actions: MenuAction[]) {
+  haptic()
+  if (process.env.EXPO_OS === 'ios') {
+    const cancel = actions.length
+    ActionSheetIOS.showActionSheetWithOptions({
+      title, options: [...actions.map(a => a.title), tr('common.cancel')], cancelButtonIndex: cancel,
+      destructiveButtonIndex: actions.flatMap((a, i) => (a.destructive ? [i] : [])), userInterfaceStyle: 'dark',
+    }, i => { if (i !== cancel) actions[i]?.onPress() })
+    return
+  }
+  void choose({ title, options: actions.map((a, i) => ({ id: String(i), title: a.title, destructive: a.destructive })) })
+    .then(id => { if (id !== null) actions[Number(id)]?.onPress() })
+}
+
+/** Ziel rechts in Zeilen und auf der Technik-Seite: „3 × 4–6 Wdh.“ in Barlow Condensed, „je Seite“ klein darunter */
+export function TargetFigure({ parts, size = 20, align = 'right' }: { parts: L.TargetParts; size?: number; align?: 'left' | 'right' }) {
   return (
-    <View style={{ flexDirection: 'row', gap: 6 }} accessibilityLabel={tr('training.focus.sets')}>
-      {Array.from({ length: bars }, (_, i) => {
-        const n = i + 1
-        const v = slot.sets.find(x => x.set === n)
-        const current = !v && n === setNo
-        return (
-          <Pressable key={n} onPress={() => { haptic(); open(n) }} accessibilityRole="button"
-            accessibilityLabel={v ? tr('training.focus.setEdit', { set: n, value: L.fmtSet(v, ex) }) : tr('training.focus.setLog', { set: n })}
-            style={({ pressed }) => ({
-              flex: 1, maxWidth: 64, height: 44, borderRadius: 12, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center',
-              backgroundColor: v ? color.chalk : current ? color.accentDim : 'transparent',
-              borderWidth: v ? 0 : current ? 2 : 1, borderColor: current ? color.accent : color.line,
-              boxShadow: v ? '0 0 0 3px rgba(244, 244, 244, 0.12)' : undefined,
-              opacity: pressed ? 0.75 : 1,
-            })}>
-            {/* mit Zusatzgewicht: Wiederholungen und Gewicht untereinander mit Luft, nicht überlagert */}
-            <Text style={{ fontFamily: font.display, fontSize: v ? (v.weightKg ? 18 : 20) : 15, lineHeight: v?.weightKg ? 19 : undefined, color: v ? color.onAccent : current ? color.accent : color.muted, fontVariant: ['tabular-nums'] }}>
-              {v ? v.value : n}
-            </Text>
-            {v?.weightKg ? <Text style={{ fontFamily: font.bodyBold, fontSize: 10, lineHeight: 12, marginTop: 1, color: color.onAccent, opacity: 0.7 }}>+{L.fmtNum(v.weightKg)} kg</Text> : null}
-            {v?.note ? <View style={{ position: 'absolute', top: 5, right: 5, width: 6, height: 6, borderRadius: 3, backgroundColor: color.onAccent }} /> : null}
-          </Pressable>
-        )
-      })}
-      {canRemove && <TileButton icon="minus" label={tr('training.focus.setLess')} onPress={() => t.updateToday(x => L.withPlan(x, slot.pid, slot.planned - 1))} />}
-      <TileButton icon="plus" label={tr('training.focus.setMore')} onPress={() => t.updateToday(x => L.withPlan(x, slot.pid, slot.planned + 1))} />
+    <View style={{ alignItems: align === 'right' ? 'flex-end' : 'flex-start' }} accessible accessibilityLabel={parts.full}>
+      <Text style={{ fontFamily: font.display, fontSize: size, lineHeight: Math.round(size * 1.15), color: color.text, fontVariant: ['tabular-nums'] }}>
+        {parts.main}<Text style={{ fontFamily: font.displaySemi, fontSize: Math.round(size * 0.7), color: color.text }}> {parts.unit}</Text>
+      </Text>
+      {parts.perSide ? <Text variant="small" style={{ fontSize: 12, lineHeight: 15 }}>{tr('training.perSide')}</Text> : null}
     </View>
   )
 }
 
-function TileButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+/** Satz-Kacheln: oben klein „Satz n“, darunter groß das Ergebnis (offen „–“ mit „zuletzt 6“).
+    Aktiver Satz am stärksten (Volt-Rand), erledigte ruhig mit kleinem Haken, Notiz als Symbol.
+    „+ Satz“ am Ende; langes Drücken auf den letzten offenen Satz nimmt ihn heraus.
+    Tipp auf eine Kachel öffnet das Satz-Sheet (Korrigieren, Löschen, Notiz). */
+export function SetTiles({ slot, setNo }: { slot: L.SlotView; setNo: number | null }) {
+  const { t } = useApp()
+  const ex = slot.step.exercise
+  const bars = Math.max(slot.planned, ...slot.sets.map(x => x.set))
+  const maxLogged = Math.max(0, ...slot.sets.map(x => x.set))
+  const canRemove = slot.planned > Math.max(1, maxLogged)
+  const open = (n: number) => router.push({ pathname: '/set', params: { pid: slot.pid, setNo: String(n) } })
+  const remove = () => { haptic(); t.updateToday(x => L.withPlan(x, slot.pid, slot.planned - 1)) }
   return (
-    <Pressable onPress={() => { haptic(); onPress() }} accessibilityRole="button" accessibilityLabel={label}
-      style={({ pressed }) => ({
-        width: 44, height: 44, borderRadius: 12, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center',
-        backgroundColor: pressed ? 'rgba(255,255,255,0.14)' : color.ghost, borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)',
-      })}>
-      <Icon name={icon} size={15} color={color.muted} />
-    </Pressable>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ flexGrow: 1, gap: 8 }} accessibilityLabel={tr('training.focus.sets')}>
+      {Array.from({ length: bars }, (_, i) => {
+        const n = i + 1
+        const v = slot.sets.find(x => x.set === n)
+        const current = !v && n === setNo
+        const last = slot.last?.sets.find(x => x.set === n)
+        const removable = !v && n === slot.planned && canRemove
+        return (
+          <Pressable key={n} onPress={() => { haptic(); open(n) }} onLongPress={removable ? remove : undefined} accessibilityRole="button"
+            accessibilityLabel={v ? tr('training.focus.setEdit', { set: n, value: L.fmtSet(v, ex) }) : tr('training.focus.setLog', { set: n })}
+            accessibilityHint={!v && last ? tr('training.run.lastN', { value: L.fmtSet(last, ex) }) : undefined}
+            accessibilityActions={removable ? [{ name: 'remove', label: tr('training.run.removeSet') }] : undefined}
+            onAccessibilityAction={removable ? e => { if (e.nativeEvent.actionName === 'remove') remove() } : undefined}
+            style={({ pressed }) => ({
+              flex: 1, minWidth: 64, height: 58, paddingHorizontal: 10, paddingTop: 7, paddingBottom: 6, gap: 1,
+              borderRadius: 14, borderCurve: 'continuous',
+              backgroundColor: current ? color.accentDim : color.card2,
+              borderWidth: current ? 2 : 1, borderColor: current ? color.accent : v ? 'transparent' : 'rgba(255,255,255,0.14)',
+              opacity: pressed ? 0.75 : 1,
+            })}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Text numberOfLines={1} style={{ flex: 1, fontFamily: font.bodySemi, fontSize: 12, lineHeight: 15, color: current ? color.accent : color.muted }}>
+                {tr('training.run.setN', { n })}
+              </Text>
+              {v ? <Icon name="check" size={11} color={color.text} weight="bold" /> : null}
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+              <Text style={{ fontFamily: font.display, fontSize: 22, lineHeight: 26, color: v ? color.text : current ? color.text : color.muted, fontVariant: ['tabular-nums'] }}>
+                {v ? String(v.value) : '–'}
+              </Text>
+              {v?.weightKg ? <Text style={{ fontFamily: font.bodySemi, fontSize: 11, color: color.muted }}>+{L.fmtNum(v.weightKg)} kg</Text> : null}
+              {!v && last ? <Text numberOfLines={1} style={{ flexShrink: 1, fontFamily: font.body, fontSize: 11, color: color.muted }}>{tr('training.run.lastN', { value: last.value })}</Text> : null}
+              {v?.note ? <View style={{ marginLeft: 'auto' }}><Icon name="note" size={12} color={color.muted} /></View> : null}
+            </View>
+          </Pressable>
+        )
+      })}
+      <Pressable onPress={() => { haptic(); t.updateToday(x => L.withPlan(x, slot.pid, slot.planned + 1)) }}
+        accessibilityRole="button" accessibilityLabel={tr('training.focus.setMore')}
+        style={({ pressed }) => ({
+          minWidth: 76, height: 58, paddingHorizontal: 12, borderRadius: 14, borderCurve: 'continuous', flexDirection: 'row', gap: 6,
+          alignItems: 'center', justifyContent: 'center',
+          backgroundColor: pressed ? 'rgba(255,255,255,0.14)' : color.glass, borderWidth: 1, borderColor: color.glassLine,
+        })}>
+        <Icon name="plus" size={14} color={color.text} weight="bold" />
+        <Text style={{ fontFamily: font.bodySemi, fontSize: 15, color: color.text }}>{tr('training.run.addSet')}</Text>
+      </Pressable>
+    </ScrollView>
   )
 }
 
-/** Aufklappbare Checkliste (Warm-up, Cool-down) */
-export function ChecklistGroup({ title, items, onToggle }: {
+/** Aufklappbare Checkliste (Warm-up, Cool-down): Titel, Zeile darunter („6 Übungen“), Zähler erst im
+    laufenden Training; `next` = Markierung „Als Nächstes“ (vor dem Start). Komplett = zu mit Haken. */
+export function ChecklistGroup({ title, sub, items, onToggle, showCount = true, next }: {
   title: string
+  sub?: string
   items: { id: string; title: string; sub?: string; on: boolean }[]
   onToggle: (id: string, on: boolean) => void
+  showCount?: boolean
+  next?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const n = items.filter(x => x.on).length
   const complete = n === items.length && items.length > 0
   return (
-    <View style={{ backgroundColor: color.card, borderRadius: radius.card, borderCurve: 'continuous', borderWidth: 1, borderColor: complete ? color.accentLine : color.line, overflow: 'hidden' }}>
+    <View style={{ backgroundColor: next ? color.accentDim : color.card, borderRadius: radius.card, borderCurve: 'continuous', borderWidth: 1, borderColor: next ? color.accentLine : color.line, overflow: 'hidden' }}>
       <Pressable onPress={() => { haptic(); setOpen(o => !o) }} accessibilityRole="button" accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${title}, ${n}/${items.length}`}
-        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 16, backgroundColor: pressed ? 'rgba(255,255,255,0.05)' : 'transparent' })}>
-        <Text variant="title" style={{ flex: 1, fontSize: 19 }}>{title}</Text>
-        <Text style={{ fontFamily: font.display, fontSize: 17, color: complete ? color.accent : color.muted, fontVariant: ['tabular-nums'] }}>{n}/{items.length}</Text>
+        accessibilityLabel={[next ? tr('training.list.nextMark') : null, title, sub, showCount ? `${n}/${items.length}` : null].filter(Boolean).join(', ')}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 60, paddingVertical: 12, paddingHorizontal: 16, backgroundColor: pressed ? 'rgba(255,255,255,0.05)' : 'transparent' })}>
+        <View style={{ flex: 1, gap: 2 }}>
+          {next ? <Text variant="eyebrow" style={{ fontSize: 11, lineHeight: 14, color: color.text }}>{tr('training.list.nextMark')}</Text> : null}
+          <Text variant="title" style={{ fontSize: 19 }}>{title}</Text>
+          {sub ? <Text variant="small">{sub}</Text> : null}
+        </View>
+        {complete ? <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: color.done, alignItems: 'center', justifyContent: 'center' }}><Icon name="check" size={13} color={color.onDone} weight="bold" /></View>
+          : showCount ? <Text style={{ fontFamily: font.display, fontSize: 17, color: color.muted, fontVariant: ['tabular-nums'] }}>{n}/{items.length}</Text> : null}
         <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}><Icon name="down" size={14} color={color.muted} /></View>
       </Pressable>
       {open && (
@@ -133,10 +185,10 @@ export function ChecklistGroup({ title, items, onToggle }: {
               onPress={() => { haptic(); onToggle(x.id, !x.on) }}
               style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 48, paddingVertical: 8, opacity: pressed ? 0.7 : 1 })}>
               <View style={{
-                width: 24, height: 24, borderRadius: 7, borderCurve: 'continuous', borderWidth: x.on ? 0 : 1.5, borderColor: color.muted,
-                backgroundColor: x.on ? color.chalk : 'transparent', alignItems: 'center', justifyContent: 'center',
+                width: 24, height: 24, borderRadius: 7, borderCurve: 'continuous', borderWidth: x.on ? 0 : 1.5, borderColor: color.controlLine,
+                backgroundColor: x.on ? color.done : 'transparent', alignItems: 'center', justifyContent: 'center',
               }}>
-                {x.on && <Icon name="check" size={14} color={color.onAccent} weight="bold" />}
+                {x.on && <Icon name="check" size={14} color={color.onDone} weight="bold" />}
               </View>
               <View style={{ flex: 1, gap: 1 }}>
                 <Text variant="label" style={{ color: x.on ? color.muted : color.text }}>{x.title}</Text>
@@ -202,7 +254,7 @@ export function ProgressBar({ done, total, label }: { done: number; total: numbe
   return (
     <View accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: total, now: done }}
       style={{ height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
-      <View style={{ width: `${share * 100}%`, height: '100%', borderRadius: 3, backgroundColor: color.accent }} />
+      <View style={{ width: `${share * 100}%`, height: '100%', borderRadius: 3, backgroundColor: color.done }} />
     </View>
   )
 }

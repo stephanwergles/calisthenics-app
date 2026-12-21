@@ -73,6 +73,10 @@ const ICONS = {
   airplane: { ios: 'airplane', android: 'flight' },
   bed: { ios: 'bed.double', android: 'hotel' },
   search: { ios: 'magnifyingglass', android: 'search' },
+  // Training (Umbau A): Trainingsdauer, Link verlässt die App, Figur drehen
+  clock: { ios: 'clock', android: 'schedule' },
+  external: { ios: 'arrow.up.right', android: 'open_in_new' },
+  rotate: { ios: 'rotate.3d', android: '3d_rotation' },
 } as const
 
 export type IconName = keyof typeof ICONS

@@ -1,5 +1,6 @@
-/* Erfassung im nativen Sheet (Route log-set): Satz-Kacheln, großer Zähler, Zusatzgewicht,
-   Halte-Timer, Speichern, Notiz. Vorbelegung wie im Satz-Sheet; Speichern startet die Pause. */
+/* Erfassung im nativen Sheet (Route log-set): Satz-Kacheln, Zielzeile über dem großen Zähler,
+   Zusatzgewicht, Halte-Timer, „6 Wdh. speichern“, Notiz als Pille. Vorbelegung wie im Satz-Sheet;
+   Speichern startet die Pause. */
 import { useEffect, useRef, useState, type ComponentRef } from 'react'
 import { Keyboard, ScrollView, View, type LayoutChangeEvent } from 'react-native'
 import * as L from '@lever/core/logic.ts'
@@ -8,27 +9,31 @@ import { platform } from '@lever/core/platform.ts'
 import { t as tr, tn } from '@lever/core/i18n/index.ts'
 import { useApp } from '@/state/app'
 import { setSheet, useSetSheet } from '@/state/set-sheet'
-import { Button, ButtonRow, color, CountdownRing, font, GUTTER, Icon, radius, Text } from '@/ui'
+import { Button, ButtonRow, color, CountdownRing, Counter, font, GUTTER, Icon, radius, Text } from '@/ui'
 import { NoteInput, SetTiles } from './parts'
+import { lastSaved } from './rest'
 
 const haptic = (k: 'tap' | 'success' = 'tap') => platform().signals.haptic(k)
 
 /** Inhalt des nativen Erfassungs-Sheets, von oben nach unten so gestapelt, wie das Sheet beim
-    Hochziehen aufgeht: Satz-Kacheln, Zähler und Aktionen (Erfassung) · Notiz zum Satz mit den Werten
-    vom letzten Mal (hochgezogen). Die Höhen der Stufen misst es selbst. */
+    Hochziehen aufgeht: Satz-Kacheln, Zähler und Aktionen (Erfassung) · Notiz zum Satz (hochgezogen).
+    Die Höhen der Stufen misst es selbst. Die Notiz-Pille öffnet das Feld direkt in der Erfassung –
+    dann gibt es nur noch eine (höhere) Stufe. */
 export function SetSheetContent({ slot }: { slot: L.SlotView }) {
   const { t } = useApp()
   const { sel } = useSetSheet()
   const ex = slot.step.exercise
   const setNo = slot.state === 'open' ? L.nextSetNo(slot) : null
   const [note, setNote] = useState('')
-  useEffect(() => { setNote('') }, [setNo, slot.pid])
-  const last = slot.last?.sets.length ? slot.last.sets.slice().sort((a, b) => a.set - b.set).map(x => L.fmtSet(x, ex)).join(' · ') : null
+  const [noteOpen, setNoteOpen] = useState(false)
+  useEffect(() => { setNote(''); setNoteOpen(false) }, [setNo, slot.pid])
+  // Notiz zu einem früheren Satz heute – genau jetzt wichtig („Satz 1: Ellenbogen gezwickt“)
+  const earlier = slot.sets.filter(x => x.note).sort((a, b) => b.set - a.set)[0]
   const undo = () => slot.state === 'skipped'
     ? t.updateToday(x => L.withSkip(x, ex.id, false))
     : t.setState(st => ({ ...st, paused: st.paused.filter(p => p !== slot.pid) }))
 
-  // Unterkanten der drei Blöcke → Höhen des Sheets (plus Luft und den Abstand, um den das Sheet
+  // Unterkanten der Blöcke → Höhen des Sheets (plus Luft und den Abstand, um den das Sheet
   // über dem unteren Rand schwebt)
   const bottom = 14
   const [edges, setEdges] = useState<[number, number, number]>([0, 0, 0])
@@ -36,7 +41,7 @@ export function SetSheetContent({ slot }: { slot: L.SlotView }) {
     const y = Math.round(e.nativeEvent.layout.y + e.nativeEvent.layout.height)
     setEdges(old => (Math.abs(old[i] - y) > 1 ? (old.map((v, j) => (j === i ? y : v)) as [number, number, number]) : old))
   }
-  const withNote = setNo !== null
+  const withNote = setNo !== null && !noteOpen
   useEffect(() => {
     if (!edges[1] || (withNote && !edges[2])) return
     const d = [edges[1] + bottom, ...(withNote ? [edges[2] + 4 + bottom] : [])]
@@ -45,10 +50,10 @@ export function SetSheetContent({ slot }: { slot: L.SlotView }) {
   }, [edges, withNote, bottom])
 
   // hochgezogen zeigt die Notiz, die Tastatur kommt erst mit Tipp ins Feld; wieder runter: Tastatur weg
-  useEffect(() => { if (sel === 0) Keyboard.dismiss() }, [sel])
+  useEffect(() => { if (sel === 0 && !noteOpen) Keyboard.dismiss() }, [sel, noteOpen])
 
   // Tastatur für die Notiz: hebt iOS das Sheet nicht weit genug an (wenig Platz), rückt der Inhalt
-  // das Notizfeld über die Tastatur; Tipps auf „Satz speichern“ gehen trotzdem durch
+  // das Notizfeld über die Tastatur; Tipps auf „Speichern“ gehen trotzdem durch
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
   const [kb, setKb] = useState(false)
   useEffect(() => {
@@ -57,12 +62,17 @@ export function SetSheetContent({ slot }: { slot: L.SlotView }) {
     return () => { show.remove(); hide.remove() }
   }, [])
 
+  const noteField = (autoFocus: boolean) => setNo !== null && (
+    <NoteInput label={tr('training.focus.noteSet', { set: setNo })} value={note} onChangeText={setNote} autoFocus={autoFocus}
+      placeholder={tr('training.focus.noteSetPlaceholder')} />
+  )
+
   return (
     <ScrollView ref={scroll} style={{ flex: 1 }} scrollEnabled={kb} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false} accessibilityLabel={tr('training.focus.logSet')}
-      contentContainerStyle={{ paddingHorizontal: GUTTER, paddingTop: 22, paddingBottom: 4, gap: 12 }}>
+      contentContainerStyle={{ paddingHorizontal: GUTTER, paddingTop: 22, paddingBottom: 4, gap: 14 }}>
       <SetTiles slot={slot} setNo={setNo} />
-      <View onLayout={edge(1)}>
+      <View onLayout={edge(1)} style={{ gap: 12 }}>
         {slot.state === 'skipped' || slot.state === 'paused' ? (
           <View style={{ gap: 10, paddingBottom: 6 }}>
             <Text variant="muted">{slot.state === 'skipped' ? tr('training.skippedToday') : tr('training.pausedUntil')}</Text>
@@ -70,18 +80,35 @@ export function SetSheetContent({ slot }: { slot: L.SlotView }) {
           </View>
         ) : setNo === null ? (
           <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center', paddingVertical: 10 }} accessible>
-            <Icon name="checkCircle" size={20} color={color.chalk} />
-            <Text variant="label" style={{ flex: 1 }}>{tn('training.focus.allLogged', slot.planned, { sets: slot.sets.map(x => L.fmtSet(x, ex)).join(' · ') })}</Text>
+            <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: color.done, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="check" size={12} color={color.onDone} weight="bold" />
+            </View>
+            <Text variant="label" style={{ flex: 1 }}>{tn('training.focus.allLogged', slot.planned, { sets: L.fmtSetValues(slot.sets, ex) })}</Text>
           </View>
         ) : (
           <SetInput key={`${slot.pid}-${setNo}`} slot={slot} setNo={setNo} note={note} />
         )}
+        {setNo !== null && (noteOpen ? noteField(true) : (
+          // Fuß: letzte Notiz von heute links, die Notiz-Pille rechts (hochgezogen ist das Feld schon da)
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
+            <View style={{ flex: 1 }}>
+              {earlier ? (
+                <Text variant="small" numberOfLines={2} style={{ color: color.muted }}>
+                  <Text variant="small" style={{ fontFamily: font.bodySemi, color: color.text }}>{tr('training.run.noteOf', { set: earlier.set })} </Text>
+                  {earlier.note}
+                </Text>
+              ) : null}
+            </View>
+            {sel === 0 && (
+              <Button icon="note" title={tr('training.focus.noteShort')}
+                label={tr('training.run.noteOpen', { set: setNo })} onPress={() => setNoteOpen(true)} />
+            )}
+          </View>
+        ))}
       </View>
       {withNote && (
-        <View onLayout={edge(2)} style={{ gap: 10, paddingTop: 6 }}>
-          {last && <Text variant="small">{tr('training.focus.lastTime', { sets: last })}</Text>}
-          <NoteInput label={tr('training.focus.noteSet', { set: setNo })} value={note} onChangeText={setNote}
-            placeholder={tr('training.focus.noteSetPlaceholder')} />
+        <View onLayout={edge(2)} style={{ paddingTop: 2 }}>
+          {noteField(false)}
         </View>
       )}
     </ScrollView>
@@ -93,6 +120,7 @@ function SetInput({ slot, setNo, note }: { slot: L.SlotView; setNo: number; note
   const { t, rest, pick, setRestView } = useApp()
   const ex = slot.step.exercise, target = slot.step.target
   const seconds = ex.unit === 'seconds'
+  const parts = L.targetParts(target, ex, slot.planned)
   const init = L.prefill(slot.sets, slot.last?.sets ?? [], setNo, target, ex, slot.goal)
   const [value, setValue] = useState(init.value)
   const [weight, setWeight] = useState(init.weightKg)
@@ -101,6 +129,11 @@ function SetInput({ slot, setNo, note }: { slot: L.SlotView; setNo: number; note
   const hold = useHoldTimer()
   const timing = hold.phase === 'prep' || hold.phase === 'hold'
   const timerFirst = seconds && hold.phase !== 'done'
+  const lastSet = slot.last?.sets.find(x => x.set === setNo)
+  // vorbelegt mit dem Wert vom letzten Mal: als solcher gekennzeichnet, bis man ihn ändert
+  const asLast = !!lastSet && value === lastSet.value && weight === (lastSet.weightKg ?? 0)
+  const reach = L.setReach(value, target)
+  const valueText = L.fmtSetAmount({ value, weightKg: weight }, ex)
 
   const save = () => {
     Keyboard.dismiss()
@@ -109,46 +142,26 @@ function SetInput({ slot, setNo, note }: { slot: L.SlotView; setNo: number; note
     t.startSession()
     haptic('success')
     rest.start(target.restSec)
-    // Rückmeldung für den Pausen-Screen: Wert und Vergleich zum gleichen Satz beim letzten Mal
-    const before = slot.last?.sets.find(x => x.set === setNo)
-    // Zusatzgewicht zählt mit: verglichen wird der Gegenwert ohne Gewicht
-    const base = L.baseLoad(t.ix, t.state, ex.id)
-    const mixed = !!weight || !!before?.weightKg
-    const d = before ? Math.round(L.setScore({ ...before, value, weightKg: weight || undefined }, ex.unit, base) - L.setScore(before, ex.unit, base)) : null
-    const unit = seconds ? 's' : tr('training.unitReps')
-    const summary = `${value}${weight ? ` +${weight} kg` : ''} ${unit}${d === null ? '' : d === 0 ? tr('training.focus.sameAsLast') : tr('training.focus.vsLast', { d: `${d > 0 ? '+' : '−'}${Math.abs(d)}` })}${d !== null && mixed ? ` (${tr('coach.weighted')})` : ''}`
+    // Rückmeldung für den Pausen-Screen: Satz und Wert (antippbar zum Korrigieren)
+    const summary = tr('training.pause.lastSet', { set: setNo, value: valueText })
+    lastSaved.current = { pid: slot.pid, set: setNo }
     // letzter geplanter Satz → nach der Pause geht es mit der nächsten offenen Übung weiter
     if (L.nextSetNo({ sets: [...slot.sets, { exercise: ex.id, progression: slot.pid, set: setNo, value: 0 }], planned: slot.planned }) === null) pick(undefined)
     if (target.restSec > 0) setRestView(summary)
   }
 
-  const lastSet = slot.last?.sets.find(x => x.set === setNo)
-  const caption = `${tr('training.focus.caption', { set: setNo, planned: slot.planned, target: target.label })}${lastSet ? tr('training.focus.captionLast', { value: `${lastSet.value}${seconds ? ' s' : ''}${lastSet.weightKg ? ` +${L.fmtNum(lastSet.weightKg)} kg` : ''}` }) : ''}`
-
-  // kompakt, damit die Übung darüber sichtbar bleibt: Satz-Zeile mit Notiz-Knopf, kleiner Zähler,
-  // Aktionen in einer Reihe (Halteübungen: Timer + Speichern nebeneinander)
   return (
-    <View style={{ gap: 10 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Text variant="small" numberOfLines={1} style={{ flex: 1, fontFamily: font.bodySemi }}>{caption}</Text>
-        {/* Hinweis, kein Knopf: die Notiz öffnet sich durch Hochziehen des Sheets */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }} accessibilityLabel={tr('training.focus.noteHint')}>
-          <Icon name="collapse" size={12} color={note.trim() ? color.accent : color.muted} />
-          <Text variant="small" style={{ fontFamily: font.bodySemi, color: note.trim() ? color.accent : color.muted }}>{tr('training.focus.noteShort')}</Text>
-        </View>
+    <View style={{ gap: 14 }}>
+      {/* Ziel über der Zahl – entscheidet, ob der Satz gut war; „Ziel erreicht“, sobald die Schwelle steht */}
+      <View style={{ alignItems: 'center', gap: 2 }} accessible accessibilityLiveRegion="polite">
+        <Text style={{ fontFamily: font.bodySemi, fontSize: 17, lineHeight: 22, color: color.text }}>{tr('training.target', { target: parts.perSet })}</Text>
+        {reach === 'top' ? <Text variant="small" style={{ fontFamily: font.bodySemi, color: color.accent }}>{tr('training.run.targetReached')}</Text> : null}
       </View>
       {timing ? <HoldRing hold={hold} /> : (
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Button icon="minus" label={tr('training.focus.less', { n: stepBy })} onPress={() => setValue(v => Math.max(1, v - stepBy))} style={{ width: 52, height: 52 }} />
-          <Text accessibilityLiveRegion="polite" accessibilityLabel={`${value}${seconds ? ' s' : ` ${tr('training.unitReps')}`}`}
-            style={{ fontFamily: font.displayBlack, fontSize: 56, lineHeight: 58, color: color.text, fontVariant: ['tabular-nums'] }}>
-            {value}{seconds ? <Text style={{ fontFamily: font.display, fontSize: 24, color: color.muted }}> s</Text> : null}
-          </Text>
-          <Button icon="plus" label={tr('training.focus.more', { n: stepBy })} onPress={() => setValue(v => v + stepBy)} style={{ width: 52, height: 52 }} />
-        </View>
+        <Counter value={value} onChange={setValue} label={seconds ? tr('sheets.set.seconds') : tr('sheets.set.reps')} min={1} step={stepBy}
+          size={88} buttonSize={68} unit={parts.unit} hint={asLast ? tr('training.run.asLast') : undefined} style={{ paddingHorizontal: 6 }} />
       )}
-      {/* Zusatzgewicht als eine zusammenhängende Steuerung unter dem Zähler: gleiche Außenkanten wie −/+ darüber,
-          Wert mit Beschriftung in der Mitte – zurückhaltender als die Wiederholungen */}
+      {/* Zusatzgewicht als eine zusammenhängende Steuerung unter dem Zähler – zurückhaltender als die Wiederholungen */}
       {ex.weighted && (
         <View style={{ flexDirection: 'row', alignItems: 'center', padding: 4, borderRadius: radius.pill, backgroundColor: color.card2, borderWidth: 1, borderColor: color.line }}>
           <Button icon="minus" variant="ghost" label={tr('training.focus.weightLess')} disabled={weight <= 0} onPress={() => setWeight(w => Math.max(0, +(w - 2.5).toFixed(1)))} />
@@ -163,17 +176,19 @@ function SetInput({ slot, setNo, note }: { slot: L.SlotView; setNo: number; note
       )}
       {hold.phase === 'done' && (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }} accessible accessibilityLiveRegion="polite">
-          <Icon name="check" size={15} color={color.accent} />
-          <Text variant="small" style={{ color: color.accent, fontFamily: font.bodySemi }}>{tr('training.focus.held', { n: value })}</Text>
+          <Icon name="check" size={15} color={color.text} />
+          <Text variant="small" style={{ color: color.text, fontFamily: font.bodySemi }}>{tr('training.focus.held', { n: value })}</Text>
         </View>
       )}
-      <ButtonRow>
+      {/* Abstand zum Zähler, damit ein Tipp daneben nicht speichert */}
+      <ButtonRow style={{ marginTop: 8 }}>
         {seconds && (timing
           ? <Button size="lg" icon="close" title={tr('training.focus.cancelTimer')} onPress={hold.cancel} style={{ flex: 1 }} />
-          : <Button variant={timerFirst ? 'primary' : 'outline'} size="lg" icon="timer" style={{ flex: 1 }}
+          : <Button variant={timerFirst ? 'primary' : 'secondary'} size="lg" icon="timer" style={{ flex: 1 }}
               title={hold.phase === 'done' ? tr('training.focus.againShort') : tr('training.focus.timerShort')}
               onPress={() => hold.start(value)} />)}
-        <Button variant={timerFirst ? 'secondary' : 'primary'} size="lg" icon="check" title={tr('training.focus.saveSet')} onPress={save} style={{ flex: 1 }} />
+        <Button variant={timerFirst ? 'secondary' : 'primary'} size="lg" icon="check" style={{ flex: 1 }}
+          title={tr('training.run.save', { value: valueText })} onPress={save} />
       </ButtonRow>
     </View>
   )
@@ -194,4 +209,3 @@ function HoldRing({ hold }: { hold: HoldTimer }) {
     </View>
   )
 }
-
