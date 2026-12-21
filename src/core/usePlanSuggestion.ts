@@ -51,11 +51,11 @@ export function usePlanSuggestion(t: Training) {
     toast(tr('common.toast.suggestionApplied'), 'success')
   }
   /** beliebigen Plan übernehmen (z. B. eine Vorlage) – rückgängig wie ein Vorschlag */
-  const apply = (plan: Plan) => {
+  const apply = (plan: Plan, message?: string) => {
     const prev = JSON.stringify(t.plan ?? null)
     write(PREVIOUS, prev); setPrevious(prev)
     t.savePlan(plan)
-    toast(tr('common.toast.planApplied'), 'success')
+    toast(message ?? tr('common.toast.planApplied'), 'success')
   }
   const undo = () => {
     if (previous === null) return

@@ -3,6 +3,7 @@
    Browser: Cookie (payload-token) setzt Payload selbst, gleiche Domain – kein Token im JavaScript.
    Apps: anderer Ursprung, deshalb Token aus dem Login im Header (Plattform-Adapter). */
 import type { SyncRequest, SyncResponse } from '../sync/convert.ts'
+import type { CoachResult } from './coach.ts'
 import { platform } from './platform.ts'
 
 const getToken = () => platform().api.getToken()
@@ -22,13 +23,13 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   })
   if (res.status === 401 || res.status === 403) throw new AuthError('Nicht angemeldet', res.status)
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data?.errors?.[0]?.message ?? data?.error ?? `Fehler ${res.status}`)
+  if (!res.ok) throw Object.assign(new Error(data?.errors?.[0]?.message ?? data?.error ?? `Fehler ${res.status}`), { status: res.status })
   return data as T
 }
 
-export interface Who { email: string; id?: number | string; healthConsent?: string | null; /** Apple-ID verknüpft */ apple?: boolean }
-type ServerUser = { email: string; id: number | string; consent?: { healthVersion?: string | null }; appleSub?: string | null }
-const who = (u: ServerUser): Who => ({ email: u.email, id: u.id, healthConsent: u.consent?.healthVersion ?? null, apple: !!u.appleSub })
+export interface Who { email: string; id?: number | string; healthConsent?: string | null; aiConsent?: string | null; /** Apple-ID verknüpft */ apple?: boolean }
+type ServerUser = { email: string; id: number | string; consent?: { healthVersion?: string | null; aiVersion?: string | null }; appleSub?: string | null }
+const who = (u: ServerUser): Who => ({ email: u.email, id: u.id, healthConsent: u.consent?.healthVersion ?? null, aiConsent: u.consent?.aiVersion ?? null, apple: !!u.appleSub })
 
 export async function me(): Promise<Who | null> {
   if (platform().api.tokenAuth && !(await getToken())) return null
@@ -39,6 +40,14 @@ export async function me(): Promise<Who | null> {
 /** Einwilligung (Textversion + Zeitpunkt) am eigenen Konto speichern */
 export const saveConsent = (id: number | string, version: string) =>
   call(`/api/users/${id}`, { method: 'PATCH', body: JSON.stringify({ consent: { healthVersion: version, healthAt: new Date().toISOString() } }) })
+
+/** Einwilligung in den KI-Coach geben (Textversion) oder widerrufen (null) */
+export const saveAiConsent = (id: number | string, version: string | null) =>
+  call(`/api/users/${id}`, { method: 'PATCH', body: JSON.stringify({ consent: { aiVersion: version, aiAt: version ? new Date().toISOString() : null } }) })
+
+/** KI-Coach: Auswertung starten bzw. Stand abfragen (src/coach/endpoint.ts) */
+export const startCoach = (today: string, locale: string) => call<{ job: string }>('/api/coach', { method: 'POST', body: JSON.stringify({ today, locale }) }).then(r => r.job)
+export const coachJob = (id: string) => call<{ status: 'running' | 'done' | 'error'; result?: CoachResult; error?: string }>(`/api/coach/${encodeURIComponent(id)}`)
 
 export async function login(email: string, password: string): Promise<Who> {
   try {

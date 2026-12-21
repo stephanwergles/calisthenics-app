@@ -10,16 +10,17 @@ import { color, Text } from '@/ui'
 
 const BAR = '#6a6a6a'
 
+/** Balkenhöhe = Gegenwert ohne Zusatzgewicht, damit schwerere Sätze nicht wie ein Rückschritt aussehen */
 export function Spark({ points }: { points: L.HistoryPoint[] }) {
   const pts = points.slice(-12), slot = 12, bw = 8, H = 40, W = 12 * slot
-  const max = Math.max(1, ...pts.map(p => p.sum))
+  const max = Math.max(1, ...pts.map(p => p.score))
   const off = (12 - pts.length) * slot
   return (
     <View accessible accessibilityRole="image" style={{ width: W, height: H }}
       accessibilityLabel={tr('history.sparkLabel', { n: pts.length, values: pts.map(p => p.sum).join(', ') })}>
       <Svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
         {pts.map((p, i) => {
-          const x = off + i * slot + 2, bh = Math.max(3, Math.round((p.sum / max) * (H - 2))), y = H - bh, r = Math.min(4, bh)
+          const x = off + i * slot + 2, bh = Math.max(3, Math.round((p.score / max) * (H - 2))), y = H - bh, r = Math.min(4, bh)
           const stepChange = i > 0 && p.step !== pts[i - 1].step
           return [
             stepChange ? <Line key={`l${i}`} x1={x - 2} x2={x - 2} y1={0} y2={H} stroke={color.muted} strokeWidth={1} /> : null,

@@ -23,6 +23,7 @@ import { syncHandler } from './sync/endpoint'
 import { deleteAccountHandler } from './sync/account'
 import { appleLinkHandler, appleSignInHandler, appleUnlinkHandler } from './sync/apple'
 import { resendVerificationHandler } from './sync/verification'
+import { coachStartHandler, coachStatusHandler } from './coach/endpoint'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -39,6 +40,8 @@ export default buildConfig({
   // Abgleich mit der Trainings-App: POST /api/sync (siehe src/sync/endpoint.ts)
   endpoints: [
     { path: '/sync', method: 'post', handler: syncHandler },
+    { path: '/coach', method: 'post', handler: coachStartHandler },
+    { path: '/coach/:id', method: 'get', handler: coachStatusHandler },
     { path: '/account/delete', method: 'post', handler: deleteAccountHandler },
     { path: '/auth/apple', method: 'post', handler: appleSignInHandler },
     { path: '/auth/apple/link', method: 'post', handler: appleLinkHandler },

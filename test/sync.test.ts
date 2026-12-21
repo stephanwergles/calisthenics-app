@@ -245,3 +245,25 @@ test('Runden-Blöcke: Ergebnisse in der Einheit und Blöcke im Plan überstehen 
   assert.equal(C.isPlan({ ...plan, workouts: [{ ...w0, circuits: [{ ...cindy, mode: 'rounds' }] }, ...plan.workouts.slice(1)] }), false, 'feste Runden ohne Zahl')
   assert.equal(C.isPlan({ ...plan, workouts: [{ ...w0, circuits: [{ ...cindy, items: [] }] }, ...plan.workouts.slice(1)] }), false, 'ohne Übungen')
 })
+
+test('KI-Coach: Bericht und Vorgaben überstehen den Sync, Unsinn wird abgelehnt', () => {
+  const coach = { at: 1790000000000, basis: 'abc', summary: 'Läuft', observations: [{ kind: 'pain' as const, text: 'Schulter' }], tips: [{ title: 'Pause', text: 'länger' }],
+    skills: [{ skill: 'muscle-up', when: 'soon' as const, reason: 'fehlt wenig' }], fixed: 2, warnings: [], source: 'ai' as const }
+  const w = catalog.workouts[0]
+  const plan: Plan = { id: 'main', version: 3, name: 'x', source: 'generated', weekplan: { mon: w.id }, updatedAt: 5, coach,
+    workouts: [{ ...w, slots: [{ ...w.slots[0], reason: 'wie zuletzt', goal: { exercise: 'pull-up', value: 8, weightKg: 7.5 } }] }] }
+  assert.ok(C.isPlan(plan))
+  // JSON-Felder kommen unverändert aus der Datenbank
+  const back = C.docToPlan({ ...JSON.parse(JSON.stringify(C.planToDoc(plan))), user: 1 })
+  assert.deepEqual(back, plan)
+  assert.equal(C.isPlan({ ...plan, coach: { ...coach, summary: 'x'.repeat(2000) } }), false)
+  assert.equal(C.isPlan({ ...plan, coach: { ...coach, observations: [{ kind: 'x', text: 'y' }] } }), false)
+  assert.equal(C.isPlan({ ...plan, workouts: [{ ...w, slots: [{ ...w.slots[0], goal: { exercise: 'pull-up', value: 0 } }] }] }), false)
+})
+
+test('Profil: Körpergewicht und Bestätigen', () => {
+  const p = { goals: [], equipment: [], days: ['mon'], minutes: 60 }
+  assert.ok(C.isProfile({ ...p, bodyweightKg: 78, confirmPlans: true }))
+  assert.equal(C.isProfile({ ...p, bodyweightKg: 5 }), false)
+  assert.equal(C.isProfile({ ...p, confirmPlans: 'ja' }), false)
+})

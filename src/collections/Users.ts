@@ -108,6 +108,9 @@ export const Users: CollectionConfig = {
       fields: [
         { name: 'healthVersion', type: 'text', label: 'Gesundheitsdaten – Textversion' },
         { name: 'healthAt', type: 'date', label: 'Gesundheitsdaten – erteilt am' },
+        // KI-Coach: eigene Einwilligung, weil Trainingsdaten und Notizen an Anthropic gehen (leer = aus)
+        { name: 'aiVersion', type: 'text', label: 'KI-Coach – Textversion' },
+        { name: 'aiAt', type: 'date', label: 'KI-Coach – erteilt am' },
       ],
     },
     {

@@ -5,7 +5,7 @@ import Constants from 'expo-constants'
 import * as L from '@lever/core/logic.ts'
 import { catalogData } from '@lever/core/data.ts'
 import type { Training } from '@lever/core/useTraining.ts'
-import type { Profile } from '@lever/domain/model.ts'
+import { BODYWEIGHT, type Profile } from '@lever/domain/model.ts'
 import { intl, t as tr, tn, type Key } from '@lever/core/i18n/index.ts'
 import { toast } from '@lever/core/toast.ts'
 
@@ -36,6 +36,7 @@ export function profileSummary(t: Training) {
     equipment: p.equipment.map(e => L.EQUIPMENT_LABEL[e as keyof typeof L.EQUIPMENT_LABEL]).filter(Boolean).join(', ') || tr('profile.equipment.none'),
     days: tr('profile.days.summary', { days: L.WEEK_ORDER.filter(d => p.days.includes(d)).map(d => L.WEEKDAY_SHORT[d]).join(' · ') || tr('profile.days.none'), min: p.minutes })
       + (split ? ` · ${split.name}` : ''),
+    body: p.bodyweightKg ? `${L.fmtNum(p.bodyweightKg)} kg` : tr('coach.body.none', { n: BODYWEIGHT.fallback }),
     assessment: p.assessment ? tr('profile.assessment.summaryDone', { date: L.fmtShortDate(p.assessment.date) }) : tr('profile.assessment.summaryNone'),
   }
 }

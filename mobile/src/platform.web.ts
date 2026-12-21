@@ -2,7 +2,7 @@
    z. B. für Paraframe). Daten in localStorage, keine Signale. Die echte App nutzt platform.ts. */
 import { LogBox } from 'react-native'
 import { setPlatform, type Platform, type PlatformDb, type Store } from '@lever/core/platform.ts'
-import { DISCLAIMER_VERSION, HEALTH_CONSENT_VERSION } from '@lever/core/consent.ts'
+import { AI_CONSENT_VERSION, DISCLAIMER_VERSION, HEALTH_CONSENT_VERSION } from '@lever/core/consent.ts'
 import demo from './web-demo.generated.json'
 
 const ls = typeof localStorage !== 'undefined' ? localStorage : null
@@ -21,7 +21,7 @@ function seed() {
   write('lever:rows:activities', Object.fromEntries(demo.activities.map(x => [x.id, x])))
   write('lever:kv:state', demo.state)
   write('lever:kv:plan', demo.plan)
-  write('lever:kv:consent', { disclaimer: DISCLAIMER_VERSION, health: HEALTH_CONSENT_VERSION })
+  write('lever:kv:consent', { disclaimer: DISCLAIMER_VERSION, health: HEALTH_CONSENT_VERSION, ai: AI_CONSENT_VERSION })
   write('lever:kv:account', { email: 'demo@lever.app', id: 'demo', healthConsent: HEALTH_CONSENT_VERSION })
   write('lever:kv:meta', { lastSync: new Date().toISOString(), catalogVersion: null })
   ls.setItem('lever:seeded', '1')

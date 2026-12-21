@@ -3,8 +3,8 @@
 
    Payload liefert leere Felder als null, Relationen je nach depth als ID oder
    Objekt und Array-Zeilen mit eigener `id`. Das App-Modell kennt nichts davon. */
-import { ACTIVITY_KINDS, MAX_GOALS, MUSCLE_AREAS, NOTE_MAX, TENDONS } from '../domain/model.ts'
-import type { Activity, AssessmentData, Catalog, Challenge, Equipment, Exercise, ExerciseMeta, Phase, Plan, Profile, Skill, SplitTemplate, Template, Progression, Session, SetLog, Target, UserState, Workout, Weekday } from '../domain/model.ts'
+import { ACTIVITY_KINDS, BODYWEIGHT, COACH_OBSERVATIONS, MAX_GOALS, MUSCLE_AREAS, NOTE_MAX, TENDONS } from '../domain/model.ts'
+import type { Activity, AssessmentData, Catalog, Challenge, CoachReport, Equipment, Exercise, ExerciseMeta, Phase, Plan, Profile, Skill, SplitTemplate, Template, Progression, Session, SetLog, Target, UserState, Workout, Weekday } from '../domain/model.ts'
 
 type Doc = Record<string, any>
 const idOf = (v: any): string => (v && typeof v === 'object' ? v.id : v)
@@ -73,13 +73,13 @@ export function docToPlan(d: Doc): Plan {
   return tidy({
     id: d.key as string, version: d.version ?? 1, name: d.name ?? 'Mein Plan', source: d.source ?? 'custom',
     workouts: (d.workouts ?? []) as Workout[], weekplan: (d.weekplan ?? {}) as Plan['weekplan'],
-    inputs: opt(d.inputs) as Plan['inputs'], updatedAt: opt<number>(d.clientUpdatedAt),
+    inputs: opt(d.inputs) as Plan['inputs'], coach: opt(d.coach) as Plan['coach'], updatedAt: opt<number>(d.clientUpdatedAt),
   })
 }
 
 export const planToDoc = (p: Plan) => ({
   key: p.id, version: p.version, name: p.name, source: p.source, workouts: p.workouts, weekplan: p.weekplan,
-  inputs: p.inputs ?? null, clientUpdatedAt: p.updatedAt ?? 0,
+  inputs: p.inputs ?? null, coach: p.coach ?? null, clientUpdatedAt: p.updatedAt ?? 0,
 })
 
 export function docToState(state: Doc | null | undefined): UserState {
@@ -130,6 +130,17 @@ const isSlot = (s: any) => !!s && isId(s.progression) && typeof s.block === 'str
   && (s.sets === undefined || (Number.isInteger(s.sets) && s.sets >= 1 && s.sets <= 10))
   && (s.reason === undefined || (typeof s.reason === 'string' && s.reason.length <= 120))
   && (s.exercise === undefined || isId(s.exercise))
+  && (s.goal === undefined || (!!s.goal && isId(s.goal.exercise) && isNum(s.goal.value) && s.goal.value >= 1 && s.goal.value <= 1000
+    && (s.goal.weightKg === undefined || (isNum(s.goal.weightKg) && s.goal.weightKg > 0 && s.goal.weightKg <= 200))))
+const isText = (v: any, max: number) => typeof v === 'string' && v.length <= max
+export function isCoachReport(r: any): r is CoachReport {
+  return !!r && isNum(r.at) && isText(r.basis, 2000) && isText(r.summary, 1200) && ['ai', 'rules'].includes(r.source) && isNum(r.fixed)
+    && Array.isArray(r.observations) && r.observations.length <= 12
+    && r.observations.every((o: any) => o && (COACH_OBSERVATIONS as readonly string[]).includes(o.kind) && isText(o.text, 600))
+    && Array.isArray(r.tips) && r.tips.length <= 8 && r.tips.every((x: any) => x && isText(x.title, 120) && isText(x.text, 600))
+    && Array.isArray(r.skills) && r.skills.length <= 6 && r.skills.every((x: any) => x && isId(x.skill) && ['now', 'soon', 'later'].includes(x.when) && isText(x.reason, 600))
+    && Array.isArray(r.warnings) && r.warnings.length <= 20 && r.warnings.every((w: any) => isText(w, 300))
+}
 const isRoutine = (r: any) => !!r && isId(r.id) && typeof r.name === 'string' && r.name.length <= 200
 export function isPlan(p: any): p is Plan {
   return !!p && isId(p.id) && Number.isInteger(p.version) && typeof p.name === 'string' && p.name.length <= 80
@@ -139,6 +150,7 @@ export function isPlan(p: any): p is Plan {
       && Array.isArray(w.slots) && w.slots.length <= 30 && w.slots.every(isSlot) && isFlag(w.custom) && isFlag(w.archived)
       && (w.circuits === undefined || (Array.isArray(w.circuits) && w.circuits.length <= 5 && w.circuits.every(isCircuit)))
       && Array.isArray(w.warmup) && w.warmup.every(isRoutine) && Array.isArray(w.cooldown) && w.cooldown.every(isRoutine))
+    && (p.coach === undefined || isCoachReport(p.coach))
     && !!p.weekplan && typeof p.weekplan === 'object'
     && Object.entries(p.weekplan).every(([d, w]) => WEEKDAYS.includes(d as Weekday) && p.workouts.some((x: any) => x.id === w && !x.archived))
 }
@@ -177,6 +189,8 @@ export function isProfile(p: any): p is Profile {
     && Array.isArray(p.days) && p.days.length <= 7 && p.days.every((d: any) => WEEKDAYS.includes(d))
     && Number.isInteger(p.minutes) && p.minutes >= 15 && p.minutes <= 180
     && (p.split === undefined || isId(p.split))
+    && (p.bodyweightKg === undefined || (isNum(p.bodyweightKg) && p.bodyweightKg >= BODYWEIGHT.min && p.bodyweightKg <= BODYWEIGHT.max))
+    && isFlag(p.confirmPlans)
     && (p.assessment === undefined || (!!p.assessment && isDate(p.assessment.date) && typeof p.assessment.results === 'object'
       && Object.entries(p.assessment.results).every(([k, v]) => isId(k) && isNum(v) && (v as number) >= 0 && (v as number) <= 1000)))
 }

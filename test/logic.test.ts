@@ -226,7 +226,8 @@ test('Abschluss: Kennzahlen, Bestwerte, Vergleich', () => {
   assert.equal(sum.reps, 52)
   assert.equal(sum.repsDelta, 3)
   assert.deepEqual(sum.records.map(r => [r.exercise.id, r.kind, r.value, r.before]), [['straight-bar-dip', 'reps', 14, 12], ['pull-up', 'weight', 5, 0]])
-  assert.deepEqual(sum.compare.map(c => [c.exercise.id, c.before, c.now]), [['straight-bar-dip', 34, 38], ['pull-up', 15, 14]])
+  // Klimmzüge: 14 mit +5 kg sind mehr als 15 ohne
+  assert.deepEqual(sum.compare.map(c => [c.exercise.id, c.before, c.now, c.weighted]), [['straight-bar-dip', 34, 38, false], ['pull-up', 15, 22, true]])
   assert.deepEqual(L.sessionSummary(ix, [now], now).records, [], 'ohne Vorgeschichte keine Bestwerte')
 })
 
@@ -761,4 +762,35 @@ test('Skill-Bild: eigene Übung, sonst gleichnamige Stufe, sonst letzte Stufe de
   assert.equal(show('handstand'), 'handstand-free')             // „Handstand Kick-ups“ zählt nicht als gleichnamig
   assert.equal(show('weighted-dip'), 'dip-weighted')            // letzte Stufe
   assert.equal(show('muscle-up', x => x !== 'muscle-up'), 'chest-to-bar-pull-up') // ohne Bild: Stufe davor mit Bild
+})
+
+test('Zusatzgewicht: weniger Wiederholungen mit Gewicht können mehr sein', () => {
+  const set = (value: number, weightKg?: number) => ({ exercise: 'pull-up', progression: 'pull-up', set: 1, value, ...(weightKg ? { weightKg } : {}) })
+  assert.equal(L.setScore(set(10), 'reps', 80), 10, 'ohne Gewicht zählt die Zahl')
+  assert.ok(L.setScore(set(8, 10), 'reps', 80) > 10)
+  assert.ok(L.setScore(set(3, 5), 'reps', 80) < 10, 'ein bisschen Gewicht macht drei nicht zu zehn')
+  assert.equal(L.setScore(set(30, 8), 'seconds', 80), 33)
+  // schwerere Person: dasselbe Gewicht zählt weniger
+  assert.ok(L.setScore(set(8, 10), 'reps', 100) < L.setScore(set(8, 10), 'reps', 60))
+})
+
+test('Notizen: auch von früheren Einheiten, neueste zuerst, ohne Wiederholungen', () => {
+  const s = (date: string, note?: string, whole?: string) => {
+    const x = sess(date, 'pull', [['pull-up', [5, 5]]])
+    return { ...x, ...(whole ? { note: whole } : {}), sets: x.sets.map((y, i) => (i === 1 && note ? { ...y, note } : y)) }
+  }
+  const all = [s('2026-09-01', 'dünneres Band'), s('2026-09-08', 'Schulter zwickt'), s('2026-09-15', 'Dünneres Band '), s('2026-09-22', undefined, 'müde')]
+  assert.deepEqual(L.pastNotes(all, 'pull-up', '2026-09-29'), [
+    { date: '2026-09-22', note: 'müde' }, { date: '2026-09-15', set: 2, note: 'Dünneres Band ' }, { date: '2026-09-08', set: 2, note: 'Schulter zwickt' }])
+  assert.deepEqual(L.pastNotes(all, 'dip', '2026-09-29'), [])
+  assert.deepEqual(L.pastNotes(all, 'pull-up', '2027-03-01'), [], 'nach Monaten nicht mehr')
+})
+
+test('Vorgabe des Coachs belegt vor, bis heute ein Satz steht', () => {
+  const ex = ix.exercises.get('pull-up')!, t = ix.progressions.get('pull-up')!.steps[0].target
+  const set = (n: number, value: number, weightKg?: number) => ({ exercise: 'pull-up', progression: 'x', set: n, value, ...(weightKg ? { weightKg } : {}) })
+  const goal = { exercise: 'pull-up', value: 6, weightKg: 7.5 }
+  assert.deepEqual(L.prefill([], [set(1, 9)], 1, t, ex, goal), { value: 6, weightKg: 7.5 })
+  assert.deepEqual(L.prefill([set(1, 5, 5)], [set(2, 9)], 2, t, ex, goal), { value: 5, weightKg: 5 })
+  assert.deepEqual(L.prefill([set(1, 5, 5)], [], 1, t, ex, goal), { value: 5, weightKg: 5 }, 'eigener Satz bleibt')
 })

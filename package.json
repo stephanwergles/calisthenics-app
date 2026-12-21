@@ -17,10 +17,11 @@
     "check:access": "npm run payload -- run scripts/check-access.ts",
     "import:v1": "npm run payload -- run scripts/import-v1.ts",
     "catalog:extract": "node scripts/extract-catalog.ts",
-    "test": "node test/smoke.cjs && node --test test/migrate.test.ts test/logic.test.ts test/sync.test.ts test/access.test.ts test/generator.test.ts test/assessment.test.ts test/rateLimit.test.ts",
+    "test": "node test/smoke.cjs && node --test test/migrate.test.ts test/logic.test.ts test/sync.test.ts test/access.test.ts test/generator.test.ts test/assessment.test.ts test/rateLimit.test.ts test/coach.test.ts",
     "clips:stills": "node scripts/clip-stills.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.24.0",
     "@payloadcms/db-postgres": "3.90.2",
     "@payloadcms/email-resend": "3.90.2",
     "@payloadcms/next": "3.90.2",

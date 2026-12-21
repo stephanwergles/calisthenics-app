@@ -2,11 +2,11 @@
    Die Oberfläche ruft diese Funktionen auf; getestet wird direkt mit node --test. */
 import type {
   Activity, Catalog, Challenge, ChallengeId, Equipment, Exercise, ExerciseId, Plan, Profile, Progression, ProgressionId, Region, Session, SetLog,
-  Skill, SkillId, Target, UserState, Weekday, Workout, WorkoutId, Circuit, CircuitId, CircuitResult, GeneratedPlan, GeneratorInput, SplitTemplate, Phase, PhaseKind, Tendon, ExerciseMeta, Template, MuscleArea, BodyArea,
+  Skill, SkillId, Target, UserState, Weekday, Workout, WorkoutId, Circuit, CircuitId, CircuitResult, GeneratedPlan, GeneratorInput, SplitTemplate, Phase, PhaseKind, Tendon, ExerciseMeta, Template, MuscleArea, BodyArea, Pattern, SlotGoal, CoachReport,
 } from '../domain/model.ts'
 import { assignThemes, restDays, usable } from '../domain/generator.ts'
 import { suggestSkills, suggestSplits, type SkillSuggestion } from '../domain/assessment.ts'
-import { ACTIVITY_KINDS, MAX_GOALS, MUSCLE_AREAS, NOTE_MAX, REGIONS, TENDONS } from '../domain/model.ts'
+import { ACTIVITY_KINDS, BODYWEIGHT, MAX_GOALS, MUSCLE_AREAS, NOTE_MAX, REGIONS, TENDONS } from '../domain/model.ts'
 import { intl, t, tn, type Key } from './i18n/index.ts'
 
 export { NOTE_MAX }
@@ -241,6 +241,27 @@ export function lastPerformance(sessions: Session[], exercise: ExerciseId, befor
   return s ? { date: s.date, sets: setsOf(s, exercise) } : null
 }
 
+/* Zusatzgewicht: 8 Klimmzüge mit +10 kg sind schwerer als 10 ohne. Verglichen wird deshalb nicht die
+   Zahl, sondern der Gegenwert ohne Gewicht: dieselbe geschätzte Maximalkraft nach Epley
+   (Last × (1 + Wdh./30)), zurückgerechnet auf Körpergewicht. Halteübungen: Zeit × Last. */
+/** Anteil des Körpergewichts, den das Bewegungsmuster bewegt (Schätzwerte) */
+const BODY_SHARE: Record<Pattern, number> = {
+  'vertical-pull': 1, 'vertical-push': 0.95, 'horizontal-push': 0.65, 'horizontal-pull': 0.6,
+  squat: 0.85, hinge: 0.7, core: 0.5, isolation: 0.4, conditioning: 0.8,
+}
+/** Grundlast einer Übung in kg: Körpergewicht aus dem Profil × Anteil des Musters */
+export const baseLoad = (ix: Index, user: UserState | undefined, exercise: ExerciseId): number =>
+  (user?.profile?.bodyweightKg ?? BODYWEIGHT.fallback) * (BODY_SHARE[ix.catalog.meta?.[exercise]?.pattern as Pattern] ?? 0.9)
+/** Gegenwert eines Satzes ohne Zusatzgewicht (Wdh. bzw. Sekunden); ohne Gewicht der Wert selbst */
+export function setScore(x: SetLog, unit: Exercise['unit'], base: number): number {
+  if (!x.weightKg || base <= 0) return x.value
+  const ratio = (base + x.weightKg) / base
+  return unit === 'seconds' ? x.value * ratio : 30 * (ratio * (1 + x.value / 30) - 1)
+}
+/** Gegenwert mehrerer Sätze, gerundet */
+export const setsScore = (sets: SetLog[], unit: Exercise['unit'], base: number) => Math.round(sets.reduce((n, x) => n + setScore(x, unit, base), 0))
+const weighted = (...lists: SetLog[][]) => lists.some(l => l.some(x => !!x.weightKg))
+
 /** Satz erfüllt die Freischalt-Schwelle: Wert ≥ unlockAt – oder mit Zusatzgewicht mindestens der
     Mindestwert der nächsten Stufe (8 Dips mit +10 kg sind härter als 12 ohne; vorher schaltete das nie frei) */
 export function meetsUnlock(x: SetLog, target: Target, next?: Target): boolean {
@@ -338,10 +359,30 @@ export function withNote(s: Session, note: string): Session {
 export const notesOf = (sets: SetLog[]) =>
   sets.filter(x => x.note).sort((a, b) => a.set - b.set).map(x => ({ set: x.set, note: x.note! }))
 
-/** Vorbelegung des Satz-Editors: heutiger Wert → gleicher Satz der letzten Einheit
+export interface PastNote { date: string; set?: number; note: string }
+/** Was du dir zur Übung gemerkt hast: Satz-Notizen der letzten Einheiten (auch wenn die letzte ohne
+    Notiz war), dazu die Notiz der letzten Einheit im Ganzen. Neueste zuerst, gleiche Texte einmal. */
+export function pastNotes(sessions: Session[], exercise: ExerciseId, before: string, n = 3, days = 120): PastNote[] {
+  const mine = sessions.filter(s => !s.deleted && s.date < before && s.date >= addDays(before, -days) && setsOf(s, exercise).length)
+    .sort((a, b) => (a.date < b.date ? 1 : -1))
+  const all = mine.flatMap((s, i): PastNote[] => [
+    ...notesOf(setsOf(s, exercise)).map(x => ({ date: s.date, set: x.set, note: x.note })),
+    ...(i === 0 && s.note ? [{ date: s.date, note: s.note }] : []),
+  ])
+  const seen = new Set<string>()
+  return all.filter(x => { const k = x.note.trim().toLowerCase(); return !seen.has(k) && !!seen.add(k) }).slice(0, n)
+}
+
+/** Vorbelegung des Satz-Editors: heutiger Wert → Vorgabe des Coachs (nur bis zum ersten eigenen Satz
+    heute, danach zählt die Tagesform) → gleicher Satz der letzten Einheit
     → vorheriger Satz heute → oberes Ziel bzw. Freischalt-Schwelle */
-export function prefill(today: SetLog[], last: SetLog[], setNo: number, target: Target, ex: Exercise) {
-  const pick = today.find(x => x.set === setNo) ?? last.find(x => x.set === setNo) ?? today.find(x => x.set === setNo - 1)
+export function prefill(today: SetLog[], last: SetLog[], setNo: number, target: Target, ex: Exercise, goal?: SlotGoal) {
+  const own = today.find(x => x.set === setNo)
+  if (!own && goal) {
+    const prev = today.filter(x => x.set < setNo).sort((a, b) => b.set - a.set)[0]
+    return prev ? { value: prev.value, weightKg: prev.weightKg ?? 0 } : { value: goal.value, weightKg: goal.weightKg ?? 0 }
+  }
+  const pick = own ?? last.find(x => x.set === setNo) ?? today.find(x => x.set === setNo - 1)
   if (pick) return { value: pick.value, weightKg: pick.weightKg ?? 0 }
   return { value: target.max ?? target.unlockAt ?? (ex.unit === 'seconds' ? 10 : 8), weightKg: 0 }
 }
@@ -390,6 +431,9 @@ export interface SlotView {
   substituteFor?: string
   /** feste Stufe im Workout (wächst nicht mit) */
   fixed?: boolean
+  /** Coach: Vorgabe je Satz und Begründung */
+  goal?: SlotGoal
+  reason?: string
 }
 
 /** Alles, was die Ansicht pro Slot braucht – in Trainingsreihenfolge */
@@ -411,6 +455,8 @@ export function workoutSlots(ix: Index, workout: WorkoutId, user: UserState, tod
       // feste Stufe: kein Freischalten (die Leiter läuft woanders weiter)
       ready: !paused && !step.fixed && !!step.next && readyToProgress(sessions, step.exercise.id, step.target, step.nextTarget),
       ...(step.fixed ? { fixed: true } : {}),
+      ...(sl.goal && sl.goal.exercise === step.exercise.id && !lighter ? { goal: sl.goal } : {}),
+      ...(sl.reason ? { reason: sl.reason } : {}),
     }
   }
   const slots = daySlots(ix, workout, today)
@@ -562,11 +608,13 @@ export interface HistoryPoint {
   sum: number           // so denkt man selbst: „in Summe mehr geworden“
   best: number
   weightKg: number
+  /** Summe als Gegenwert ohne Zusatzgewicht (setScore) – Grundlage für Vergleich und Kurve */
+  score: number
 }
 
 /** Verlauf einer Progression über alle Stufen: je Einheit Summe, bester Satz, höchstes Zusatzgewicht.
     Die Historie folgt der Übungs-ID – egal, über welches Workout sie trainiert wurde. */
-export function progressionHistory(ix: Index, sessions: Session[], pid: ProgressionId): HistoryPoint[] {
+export function progressionHistory(ix: Index, sessions: Session[], pid: ProgressionId, user?: UserState): HistoryPoint[] {
   const steps = ix.progressions.get(pid)?.steps ?? []
   const out: HistoryPoint[] = []
   for (const s of sessions) {
@@ -578,6 +626,7 @@ export function progressionHistory(ix: Index, sessions: Session[], pid: Progress
         sum: sets.reduce((n, x) => n + x.value, 0),
         best: Math.max(...sets.map(x => x.value)),
         weightKg: Math.max(0, ...sets.map(x => x.weightKg ?? 0)),
+        score: setsScore(sets, ix.exercises.get(st.exercise)?.unit ?? 'reps', baseLoad(ix, user, st.exercise)),
       })
     })
   }
@@ -591,7 +640,9 @@ export interface ProgressSummary {
   current: HistoryPoint[]          // nur Einheiten der aktuellen Stufe
   last?: HistoryPoint
   prev?: HistoryPoint
-  delta: number | null             // Summe letzte minus vorletzte Einheit derselben Stufe
+  delta: number | null             // letzte minus vorletzte Einheit derselben Stufe (Gegenwert ohne Zusatzgewicht)
+  /** im Vergleich steckt Zusatzgewicht – die Anzeige sagt das dazu */
+  weighted: boolean
   best: number | null
   weightKg: number
   paused: boolean
@@ -600,13 +651,14 @@ export interface ProgressSummary {
 
 export function progressSummary(ix: Index, user: UserState, sessions: Session[], pid: ProgressionId): ProgressSummary {
   const step = currentStep(ix, user, pid)
-  const history = progressionHistory(ix, sessions, pid)
+  const history = progressionHistory(ix, sessions, pid, user)
   const current = history.filter(h => h.exercise === step.exercise.id)
   const last = current.at(-1), prev = current.at(-2)
   const paused = user.paused.includes(pid)
   return {
     pid, step, history, current, last, prev,
-    delta: last && prev ? last.sum - prev.sum : null,
+    delta: last && prev ? last.score - prev.score : null,
+    weighted: !!last && !!prev && weighted(last.sets, prev.sets),
     best: current.length ? Math.max(...current.map(h => h.best)) : null,
     weightKg: Math.max(0, ...current.map(h => h.weightKg)),
     paused,
@@ -641,7 +693,7 @@ export function upNext(slots: SlotView[], current: ProgressionId | undefined): {
 
 /* ── Startseite „Heute“ ──────────────────────────────────────────────────── */
 
-const addDays = (date: string, n: number) => {
+export const addDays = (date: string, n: number) => {
   const d = new Date(`${date}T12:00`); d.setDate(d.getDate() + n); return localDate(d)
 }
 /** Montag der Woche, in der `date` liegt */
@@ -707,12 +759,13 @@ export interface SessionSummary {
   reps: number                      // Summe der Wiederholungen (Halteübungen nicht mitgezählt)
   repsDelta: number | null          // zur letzten Einheit desselben Workouts
   records: { exercise: Exercise; kind: 'reps' | 'weight'; value: number; before: number }[]
-  compare: { exercise: Exercise; before: number; now: number }[]
+  /** Summe je Übung, Zusatzgewicht als Gegenwert eingerechnet (`weighted`) */
+  compare: { exercise: Exercise; before: number; now: number; weighted: boolean }[]
 }
 
 /** Zusammenfassung einer Einheit: Kennzahlen, neue Bestwerte gegenüber allen früheren Einheiten,
     Vergleich je Übung mit deren letzter Einheit */
-export function sessionSummary(ix: Index, sessions: Session[], s: Session): SessionSummary {
+export function sessionSummary(ix: Index, sessions: Session[], s: Session, user?: UserState): SessionSummary {
   const earlier = sessions.filter(x => x.date < s.date)
   // Wiederholungen aus Sätzen plus aus Runden-Blöcken (volle Runden × Zahl je Runde + angefangene Runde)
   const circuitReps = (x: Session) => (x.circuits ?? []).reduce((n, r) => {
@@ -733,7 +786,10 @@ export function sessionSummary(ix: Index, sessions: Session[], s: Session): Sess
       if (kg > kgBefore) records.push({ exercise, kind: 'weight', value: kg, before: kgBefore })
     }
     const last = lastPerformance(sessions, exercise.id, s.date)
-    if (last) compare.push({ exercise, before: last.sets.reduce((n, x) => n + x.value, 0), now: sets.reduce((n, x) => n + x.value, 0) })
+    if (last) {
+      const base = baseLoad(ix, user, exercise.id)
+      compare.push({ exercise, before: setsScore(last.sets, exercise.unit, base), now: setsScore(sets, exercise.unit, base), weighted: weighted(last.sets, sets) })
+    }
   }
   return { durationSec: s.durationSec ?? 0, sets: s.sets.length, reps: repsOf(s), repsDelta: prev ? repsOf(s) - repsOf(prev) : null, records, compare }
 }
@@ -753,11 +809,12 @@ export function unlockProgress(sessions: Session[], exercise: ExerciseId, target
   return { done, needed: 2, missing, sessions: complete.length }
 }
 
-/** Für die aktuelle Stufe: beste Einheit (größte Summe) und in Worten, was zum Freischalten fehlt */
-export function stepStanding(sessions: Session[], exercise: Exercise, target: Target, next?: Target): { best: string | null; missing: string | null } {
+/** Für die aktuelle Stufe: beste Einheit (größte Summe, Zusatzgewicht eingerechnet) und in Worten, was zum Freischalten fehlt */
+export function stepStanding(sessions: Session[], exercise: Exercise, target: Target, next?: Target, base: number = BODYWEIGHT.fallback): { best: string | null; missing: string | null } {
   const unit = exercise.unit === 'seconds' ? ' s' : t('logic.unitReps')
   const all = sessions.map(s => setsOf(s, exercise.id)).filter(x => x.length)
-  const best = all.length ? all.reduce((a, b) => (sum(b) > sum(a) ? b : a)) : null
+  const score = (sets: SetLog[]) => setsScore(sets, exercise.unit, base)
+  const best = all.length ? all.reduce((a, b) => (score(b) > score(a) ? b : a)) : null
   const p = unlockProgress(sessions, exercise.id, target, next)
   let missing: string | null = null
   if (p && target.unlockAt != null && p.done < 2) {
@@ -767,7 +824,6 @@ export function stepStanding(sessions: Session[], exercise: Exercise, target: Ta
   }
   return { best: best ? best.map(x => `${x.value}${x.weightKg ? `+${fmtNum(x.weightKg)}` : ''}`).join('·') : null, missing }
 }
-const sum = (sets: SetLog[]) => sets.reduce((n, x) => n + x.value, 0)
 
 export interface SkillNode { exercise: Exercise; target: Target; state: 'done' | 'current' | 'locked'; sessions: number }
 export interface SkillPath { pid: ProgressionId
@@ -916,7 +972,7 @@ export function splitWeek(ix: Index, user: UserState, skills: Skill[], split: Sp
     Übungen des Tages trifft – bei Gleichstand (Ganzkörper-Tage) das bisher seltener vergebene, damit
     die Tage sich unterscheiden. Früher zählte nur die Zahl gemeinsamer Regionen: „Lower“ (Beine,
     Rumpf, Zug) gewann damit fast jeden Tag, auch Pull. */
-function routineSources(ix: Index, days: { progression: ProgressionId }[][]): (Workout | undefined)[] {
+export function routineSources(ix: Index, days: { progression: ProgressionId }[][]): (Workout | undefined)[] {
   const regionOf = (pid: ProgressionId) => ix.progressions.get(pid)?.region
   const main = (w: Workout) => {
     const n = new Map<string, number>()
@@ -924,7 +980,7 @@ function routineSources(ix: Index, days: { progression: ProgressionId }[][]): (W
     return [...n].sort((a, b) => b[1] - a[1])[0]?.[0]
   }
   // nur Katalog-Workouts – erzeugte (`auto-…`) aus einem früheren Vorschlag nicht als Vorlage nehmen
-  const pool = [...ix.workouts.values()].filter(w => !w.custom && !w.id.startsWith('auto-') && w.warmup.length)
+  const pool = [...ix.workouts.values()].filter(w => !w.custom && !/^(auto|coach)-/.test(w.id) && w.warmup.length)
     .map((w, i) => ({ w, i, region: main(w) }))
   const used = new Map<WorkoutId, number>()
   return days.map(slots => {
@@ -935,7 +991,7 @@ function routineSources(ix: Index, days: { progression: ProgressionId }[][]): (W
     return like
   })
 }
-const routineOf = (like: Workout | undefined) =>
+export const routineOf = (like: Workout | undefined) =>
   ({ warmup: like ? structuredClone(like.warmup) : [], cooldown: like ? structuredClone(like.cooldown) : [] })
 
 /** Einmalige Korrektur erzeugter Pläne aus der Zeit vor `routineSources`: Warm-up/Cool-down der

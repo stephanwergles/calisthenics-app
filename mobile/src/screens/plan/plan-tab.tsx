@@ -13,12 +13,13 @@ import { WorkoutStrip } from './workout-strip'
 import { workoutSize } from './workouts'
 import { TabHeader } from '@/navigation'
 import { ask, Button, Card, color, font, GUTTER, Icon, SectionTitle, space, Text, type IconName } from '@/ui'
+import { CoachCard } from '@/screens/coach/card'
 import { DAY_NAME, Rows } from './parts'
 
 const PHASE_ICON: Record<PhaseKind, IconName> = { pause: 'bed', vacation: 'airplane', injury: 'medical', equipment: 'dumbbell' }
 
 export function PlanTab() {
-  const { t, ps } = useApp()
+  const { t, ps, coach } = useApp()
   const active = L.activePhases(t.state, t.today)
   const upcoming = (t.state.phases ?? []).filter(p => p.from > t.today)
   const today = L.weekdayOf(t.today)
@@ -50,8 +51,11 @@ export function PlanTab() {
           </Text>
         </View>
 
+        {/* KI-Coach; führt er den Plan, entfällt der Vorschlag aus dem Regelwerk */}
+        <CoachCard />
+
         {/* Vorschlag / Ziele / ausgeblendet */}
-        {ps.suggestion ? (
+        {coach.leads || coach.busy ? null : ps.suggestion ? (
           <Card active onPress={() => router.push('/suggestion')} label={`${tr('plan.view.suggestTitle')}, ${tn('plan.view.suggestChanges', ps.suggestion.changes)}`}
             style={{ backgroundColor: color.accentDim }}>
             <Text variant="eyebrow">{tr('plan.view.suggestLabel')}</Text>

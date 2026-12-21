@@ -46,7 +46,7 @@ function Tile({ p, open, toggle }: { p: L.ProgressSummary; open: boolean; toggle
   const flat = p.delta === null || p.delta === 0
   const delta = !p.last ? tr('history.newStep')
     : p.delta === null ? (p.step.index > 0 ? tr('history.firstOnStep') : tr('history.first'))
-    : tr('history.deltaSince', { delta: `${p.delta > 0 ? '+' : p.delta < 0 ? '−' : '± '}${Math.abs(p.delta)}`, date: L.fmtShortDate(p.prev!.date) })
+    : tr('history.deltaSince', { delta: `${p.delta > 0 ? '+' : p.delta < 0 ? '−' : '± '}${Math.abs(p.delta)}`, date: L.fmtShortDate(p.prev!.date) }) + (p.weighted ? ` · ${tr('coach.weighted')}` : '')
   const meta = [
     p.step.total > 1 ? tr('logic.stage', { i: p.step.index + 1, n: p.step.total }) : null,
     tn('history.sessionCount', p.current.length),

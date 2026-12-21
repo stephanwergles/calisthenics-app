@@ -6,6 +6,7 @@ import { router } from 'expo-router'
 import * as L from '@lever/core/logic.ts'
 import { useTraining, activeSessionId, type Training } from '@lever/core/useTraining.ts'
 import { usePlanSuggestion, type PlanSuggestion } from '@lever/core/usePlanSuggestion.ts'
+import { useCoach, type Coach } from '@lever/core/useCoach.ts'
 import { useRestTimer, type RestTimer } from '@lever/core/useRestTimer.ts'
 import { catalogData } from '@lever/core/data.ts'
 import { platform } from '@lever/core/platform.ts'
@@ -17,6 +18,8 @@ import { currentChoice, initialLocale, saveLocale, setLocale, type Locale, type 
 export interface App {
   t: Training
   ps: PlanSuggestion
+  /** KI-Coach: Auswertung, wartender Plan, Ein/Aus */
+  coach: Coach
   rest: RestTimer
   locale: Locale
   localeChoice: LocaleChoice
@@ -70,6 +73,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }
   const t = useTraining()
   const ps = usePlanSuggestion(t)
+  const coach = useCoach(t, ps)
   const rest = useRestTimer()
   const [picked, setPicked] = useState<string | undefined>()
   const [restView, setRestView] = useState<string | null>(null)
@@ -150,7 +154,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }
 
   const value: App = {
-    t, ps, rest, locale, localeChoice, changeLocale, slots, focus, focusSlot, pick: setPicked,
+    t, ps, coach, rest, locale, localeChoice, changeLocale, slots, focus, focusSlot, pick: setPicked,
     started, doneToday, start, startWorkout, openTraining, finish, askEnd, askDiscard, discard, restView, setRestView,
   }
   return <Ctx value={value}>{children}</Ctx>

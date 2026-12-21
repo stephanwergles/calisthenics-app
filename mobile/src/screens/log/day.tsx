@@ -86,7 +86,7 @@ function ActivityDetail({ t, a }: { t: Training; a: Activity }) {
 function SessionDetail({ t, s }: { t: Training; s: Session }) {
   const locale = getLocale()
   const w = t.ix.workouts.get(s.workout)
-  const sum = useMemo(() => L.sessionSummary(t.ix, t.sessions, s), [t.ix, t.sessions, s, locale])
+  const sum = useMemo(() => L.sessionSummary(t.ix, t.sessions, s, t.state), [t.ix, t.sessions, s, t.state, locale])
   const rows = useMemo(() => L.sessionExercises(t.ix, s), [t.ix, s, locale])
   const h = Math.floor(sum.durationSec / 3600), m = Math.round((sum.durationSec % 3600) / 60)
   const stepOf = (x: SetLog) => {
@@ -168,6 +168,7 @@ function SessionDetail({ t, s }: { t: Training; s: Session }) {
                 <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text variant="label" style={{ fontSize: 15.5 }}>{r.exercise.name}</Text>
+                    {c?.weighted ? <Text variant="small">{tr('coach.weighted')}</Text> : null}
                     {step ? <Text style={{ fontFamily: font.bodySemi, fontSize: 12, letterSpacing: 0.7, textTransform: 'uppercase', color: color.muted }}>{step}</Text> : null}
                   </View>
                   {dText ? (

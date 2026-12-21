@@ -9,7 +9,7 @@ import { OnboardingClose } from '@/screens/onboarding/close'
 import { useFinishOnboarding } from '@/screens/onboarding/state'
 
 export default function Screen() {
-  const { t, ps } = useApp()
+  const { t, ps, coach } = useApp()
   const finish = useFinishOnboarding()
   const suggest = ps.hasGoals && !!ps.suggestion
   const done = () => {
@@ -20,7 +20,9 @@ export default function Screen() {
   return (
     <>
       <OnboardingClose />
-      <DaysPage next={suggest
+      <DaysPage next={coach.possible && !coach.on
+        ? { title: tr('common.next'), onNext: () => router.push('/onboarding/coach') }
+        : suggest
         ? { title: tr('onboarding.suggest'), onNext: () => router.push('/onboarding/suggestion') }
         : { title: tr('common.done'), onNext: done }} />
     </>

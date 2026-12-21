@@ -13,7 +13,8 @@ import { migrate, type V1Positions } from '../migrate/core.ts'
 import { catalogUsable } from '../sync/convert.ts'
 import * as L from './logic.ts'
 import * as api from './api.ts'
-import { DISCLAIMER_VERSION, HEALTH_CONSENT_VERSION } from './consent.ts'
+import { AI_CONSENT_VERSION, DISCLAIMER_VERSION, HEALTH_CONSENT_VERSION } from './consent.ts'
+import { catalogData } from './data.ts'
 import { platform } from './platform.ts'
 
 const db = { get: () => platform().db }
@@ -37,6 +38,8 @@ export interface SyncStatus {
   pending: number
   error?: string
 }
+/** erteilte Einwilligungen (Textversionen); ai = KI-Coach, gilt pro Konto */
+export interface Consent { health: string | null; disclaimer: string | null; ai?: string | null }
 const EMPTY_STATE: UserState = { current: {}, paused: [] }
 const SYNC_DELAY = 2500
 
@@ -60,7 +63,8 @@ export function useTraining() {
   // eigener Plan (null = Katalog-Plan, also der bisherige Plan unverändert)
   const [plan, setPlanRaw] = useState<Plan | null>(null)
   const planRef = useRef(plan); planRef.current = plan
-  const ix = useMemo(() => L.indexCatalog(L.effectiveCatalog(catalog, plan)), [catalog, plan])
+  // Metadaten immer dabei (Rückfall: mitgeliefert) – die Logik braucht sie z. B. für Sätze mit Zusatzgewicht
+  const ix = useMemo(() => L.indexCatalog(L.effectiveCatalog({ ...catalog, meta: catalogData(catalog).meta }, plan)), [catalog, plan])
 
   // Refs: der Sync arbeitet asynchron und braucht immer den aktuellen Stand
   const sessionsRef = useRef(sessions); sessionsRef.current = sessions
@@ -69,9 +73,9 @@ export function useTraining() {
   const outbox = useRef<api.Outbox>({ ...api.EMPTY_OUTBOX })
   const meta = useRef<{ lastSync: string | null; catalogVersion: string | null; account: api.Who | null | undefined }>({ lastSync: null, catalogVersion: null, account: undefined })
   // Einwilligungen (lokal): Gesundheitsdaten-Version für den Abgleich, Hinweis beim ersten Start
-  const [consent, setConsentRaw] = useState<{ health: string | null; disclaimer: string | null }>({ health: null, disclaimer: null })
+  const [consent, setConsentRaw] = useState<Consent>({ health: null, disclaimer: null })
   const consentRef = useRef(consent); consentRef.current = consent
-  const setConsent = (c: { health: string | null; disclaimer: string | null }) => { consentRef.current = c; setConsentRaw(c); void db.get().kvSet('consent', c) }
+  const setConsent = (c: Consent) => { consentRef.current = c; setConsentRaw(c); void db.get().kvSet('consent', c) }
   const running = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -211,7 +215,7 @@ export function useTraining() {
         db.get().kvGet<Catalog>('catalog'), db.get().kvGet<api.Outbox>('outbox'),
         db.get().kvGet<{ lastSync: string | null; catalogVersion: string | null }>('meta'),
         db.get().kvGet<api.Who | null>('account'),
-        db.get().kvGet<{ health: string | null; disclaimer: string | null }>('consent'),
+        db.get().kvGet<Consent>('consent'),
         db.get().kvGet<Plan | null>('plan'),
       ])
       setSessions(new Map(ss.map(s => [s.id, s])))
@@ -237,6 +241,8 @@ export function useTraining() {
           // auf einem anderen Gerät schon eingewilligt → hier übernehmen
           if (who?.healthConsent === HEALTH_CONSENT_VERSION && consentRef.current.health !== HEALTH_CONSENT_VERSION)
             setConsent({ ...consentRef.current, health: HEALTH_CONSENT_VERSION })
+          // KI-Coach: das Konto entscheidet, auch wenn auf einem anderen Gerät widerrufen wurde
+          if (who && (who.aiConsent ?? null) !== (consentRef.current.ai ?? null)) setConsent({ ...consentRef.current, ai: who.aiConsent ?? null })
           setSync(s => ({ ...s, account: who }))
           if (who) { await api.refresh(); void runSync() }
         } catch { /* Server nicht erreichbar – später erneut */ }
@@ -410,7 +416,7 @@ export function useTraining() {
     const d = db.get()
     for (const s of await d.getAll<Session>('sessions')) await d.remove('sessions', s.id)
     for (const a of await d.getAll<Activity>('activities')) await d.remove('activities', a.id)
-    for (const k of ['state', 'active', 'choice', 'plan', 'outbox', 'owner']) await d.kvSet(k, undefined)
+    for (const k of ['state', 'active', 'choice', 'plan', 'outbox', 'owner', 'coach']) await d.kvSet(k, undefined)
     outbox.current = { ...api.EMPTY_OUTBOX }
     setSessions(new Map()); setActivities([]); setStateRaw(EMPTY_STATE); setActive(null); setChoice(null)
     planRef.current = null; setPlanRaw(null)
@@ -432,6 +438,7 @@ export function useTraining() {
       await api.saveConsent(who.id, HEALTH_CONSENT_VERSION)
       setConsent({ ...consentRef.current, health: HEALTH_CONSENT_VERSION })
     } else if (who.healthConsent === HEALTH_CONSENT_VERSION) setConsent({ ...consentRef.current, health: HEALTH_CONSENT_VERSION })
+    setConsent({ ...consentRef.current, ai: who.aiConsent ?? null })
     setSync(s => ({ ...s, account: who, consentMissing: false }))
     await runSync()
   }, [runSync, claimDevice])
@@ -466,6 +473,14 @@ export function useTraining() {
     setSync(s => ({ ...s, consentMissing: false }))
     await runSync()
   }, [runSync])
+  /** KI-Coach einschalten (Einwilligung) oder aus (Widerruf) – gespeichert am Konto */
+  const setAiConsent = useCallback(async (on: boolean) => {
+    const id = meta.current.account?.id
+    if (id == null) throw new Error('Nicht angemeldet')
+    const version = on ? AI_CONSENT_VERSION : null
+    await api.saveAiConsent(id, version)
+    setConsent({ ...consentRef.current, ai: version })
+  }, [])
   const acceptDisclaimer = useCallback(() => setConsent({ ...consentRef.current, disclaimer: DISCLAIMER_VERSION }), [])
 
   /** Abmelden: erst alles abgleichen, dann die Daten vom Gerät entfernen (sie liegen auf dem Server).
@@ -479,7 +494,7 @@ export function useTraining() {
     meta.current = { ...meta.current, account: null, lastSync: null }
     void db.get().kvSet('account', null)
     void db.get().kvSet('meta', { lastSync: null, catalogVersion: meta.current.catalogVersion })
-    setConsent({ ...consentRef.current, health: null })   // gilt pro Konto
+    setConsent({ ...consentRef.current, health: null, ai: null })   // gilt pro Konto
     await wipeLocal()
     setSync(s => ({ ...s, account: null, consentMissing: false, lastSync: null }))
   }, [runSync, wipeLocal])
@@ -501,7 +516,7 @@ export function useTraining() {
     meta.current = { ...meta.current, account: null, lastSync: null }
     void db.get().kvSet('account', null)
     void db.get().kvSet('meta', { lastSync: null, catalogVersion: meta.current.catalogVersion })
-    setConsent({ ...consentRef.current, health: null })
+    setConsent({ ...consentRef.current, health: null, ai: null })
     await wipeLocal()
     setSync(s => ({ ...s, account: null, error: undefined, consentMissing: false, lastSync: null }))
   }, [wipeLocal])
@@ -513,7 +528,7 @@ export function useTraining() {
     /** aktueller Stand einer Einheit – auch direkt nach einer Änderung, vor dem nächsten Render */
     getSession: (id: string) => sessionsRef.current.get(id),
     sync, syncNow: runSync, signIn, signInWithApple, register: api.register, forgotPassword: api.forgotPassword, resendVerification: api.resendVerification, verifyEmail: api.verifyEmail, resetPassword, setAppleLink, signOut, deleteAccount,
-    consent, acceptHealthConsent, acceptDisclaimer,
+    consent, acceptHealthConsent, acceptDisclaimer, setAiConsent,
     plan, savePlan, editPlan, baseCatalog: catalog,
   }
 }

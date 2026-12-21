@@ -22,7 +22,7 @@ const BEFORE = '#6a6a6a'
 
 function Summary({ session }: { session: Session }) {
   const { t } = useApp()
-  const sum = L.sessionSummary(t.ix, t.sessions, session)
+  const sum = L.sessionSummary(t.ix, t.sessions, session, t.state)
   const w = t.ix.workouts.get(session.workout)
   // Notiz nur an der heutigen Einheit (gespeichert wird über updateToday)
   const editable = session.id === t.todaySession?.id
@@ -131,7 +131,7 @@ function Summary({ session }: { session: Session }) {
                 <View key={c.exercise.id} style={{ gap: 6 }} accessible
                   accessibilityLabel={`${c.exercise.name}: ${tr('training.summary.compareBars', { before: c.before, now: c.now })}, ${delta}`}>
                   <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
-                    <Text variant="label" style={{ flex: 1 }} numberOfLines={1}>{c.exercise.name}</Text>
+                    <Text variant="label" style={{ flex: 1 }} numberOfLines={1}>{c.exercise.name}{c.weighted ? <Text variant="small"> · {tr('coach.weighted')}</Text> : null}</Text>
                     <Text style={{ fontFamily: font.display, fontSize: 18, color: d > 0 ? color.accent : color.muted, fontVariant: ['tabular-nums'] }}>{delta}</Text>
                   </View>
                   <View style={{ gap: 3 }}>

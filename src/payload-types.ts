@@ -220,6 +220,8 @@ export interface User {
   consent?: {
     healthVersion?: string | null;
     healthAt?: string | null;
+    aiVersion?: string | null;
+    aiAt?: string | null;
   };
   state?: {
     /**
@@ -538,6 +540,18 @@ export interface Plan {
     | boolean
     | null;
   /**
+   * Einschätzung zum Plan – geprüft beim Sync (isCoachReport)
+   */
+  coach?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  /**
    * Letzte Änderung auf dem Gerät (ms) – für den Sync
    */
   clientUpdatedAt?: number | null;
@@ -826,6 +840,7 @@ export interface PlansSelect<T extends boolean = true> {
   workouts?: T;
   weekplan?: T;
   inputs?: T;
+  coach?: T;
   clientUpdatedAt?: T;
   updatedAt?: T;
   createdAt?: T;
@@ -1034,6 +1049,8 @@ export interface UsersSelect<T extends boolean = true> {
     | {
         healthVersion?: T;
         healthAt?: T;
+        aiVersion?: T;
+        aiAt?: T;
       };
   state?:
     | T

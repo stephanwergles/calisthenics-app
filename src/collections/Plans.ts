@@ -22,6 +22,7 @@ export const Plans: CollectionConfig = {
     { name: 'workouts', type: 'json', required: true },
     { name: 'weekplan', type: 'json', required: true },
     { name: 'inputs', type: 'json' },
+    { name: 'coach', type: 'json', label: 'KI-Coach', admin: { description: 'Einschätzung zum Plan – geprüft beim Sync (isCoachReport)' } },
     clientUpdatedAt,
   ],
 }

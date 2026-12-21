@@ -25,6 +25,7 @@ import * as migration_20261014_184946_pattern_conditioning from './20261014_1849
 import * as migration_20261015_100622_registration from './20261015_100622_registration';
 import * as migration_20261015_170000_rename_standard_workouts from './20261015_170000_rename_standard_workouts';
 import * as migration_20261019_173010_equipment_ab_wheel from './20261019_173010_equipment_ab_wheel';
+import * as migration_20261221_222219_ai_coach from './20261221_222219_ai_coach';
 
 export const migrations = [
   {
@@ -160,6 +161,11 @@ export const migrations = [
   {
     up: migration_20261019_173010_equipment_ab_wheel.up,
     down: migration_20261019_173010_equipment_ab_wheel.down,
-    name: '20261019_173010_equipment_ab_wheel'
+    name: '20261019_173010_equipment_ab_wheel',
+  },
+  {
+    up: migration_20261221_222219_ai_coach.up,
+    down: migration_20261221_222219_ai_coach.down,
+    name: '20261221_222219_ai_coach'
   },
 ];

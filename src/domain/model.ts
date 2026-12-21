@@ -78,7 +78,7 @@ export interface Workout {
       `sets` (nur im eigenen Plan) überschreibt die Satzzahl der Stufe. `exercise` (nur im eigenen
       Plan) hält eine feste Stufe der Leiter, z. B. normale Liegestütze, obwohl die eigene Stufe
       schon weiter ist – sie wächst nicht mit und schaltet nichts frei. */
-  slots: { block: Block; progression: ProgressionId; sets?: number; reason?: string; exercise?: ExerciseId }[];
+  slots: { block: Block; progression: ProgressionId; sets?: number; reason?: string; exercise?: ExerciseId; goal?: SlotGoal }[];
   warmup: RoutineItem[];
   cooldown: RoutineItem[];
   /** nur im eigenen Plan: selbst angelegt (statt aus dem Katalog/Generator) */
@@ -88,6 +88,10 @@ export interface Workout {
   /** Runden-Blöcke nach den Leiter-Übungen (nur im eigenen Plan) */
   circuits?: Circuit[];
 }
+
+/** Vorgabe des Coachs für die nächste Einheit: Wert je Satz (Wdh. oder Sekunden) und Zusatzgewicht.
+    Gilt nur für `exercise` – nach einem Stufenwechsel passt der Wert nicht mehr. */
+export interface SlotGoal { exercise: ExerciseId; value: number; weightKg?: number }
 
 export type CircuitId = string;
 /** Runden-Block, z. B. Cindy: feste Übungen mit fester Zahl je Runde – bewusst unabhängig von den
@@ -147,8 +151,28 @@ export interface Plan {
   weekplan: Partial<Record<Weekday, WorkoutId>>;
   /** Eingaben, aus denen der Plan erzeugt wurde (Generator) */
   inputs?: { skills: string[]; equipment: string[]; days: Weekday[]; minutes: number; split?: string };
+  /** Einschätzung des KI-Coachs, aus der dieser Plan entstand (auf allen Geräten sichtbar) */
+  coach?: CoachReport;
   updatedAt?: number;
 }
+
+/** Einschätzung des KI-Coachs: was die Daten und Notizen zeigen und was daraus folgt */
+export interface CoachReport {
+  at: number;                   // Zeitpunkt der Auswertung (ms)
+  /** Fingerabdruck der Eingaben (Ziele, Tage, Geräte, Phasen) – ändert er sich, wird neu geplant */
+  basis: string;
+  summary: string;
+  observations: { kind: CoachObservation; text: string }[];
+  tips: { title: string; text: string }[];
+  skills: { skill: SkillId; when: "now" | "soon" | "later"; reason: string }[];
+  /** was die Prüfung gefunden hat: korrigierte Punkte und Hinweise, die bleiben */
+  fixed: number;
+  warnings: string[];
+  /** rules = der Vorschlag der KI hielt der Prüfung nicht stand, der Plan kommt aus dem Regelwerk */
+  source: "ai" | "rules";
+}
+export const COACH_OBSERVATIONS = ["progress", "plateau", "pain", "recovery", "volume", "note"] as const;
+export type CoachObservation = (typeof COACH_OBSERVATIONS)[number];
 
 
 export interface SetLog {
@@ -245,7 +269,12 @@ export interface Profile {
   split?: string;               // Split-Vorlage; fehlt = automatisch (suggestSplits)
   /** letzter Kurztest: Ergebnis je Test-ID (Wdh., Sekunden oder Level-Index) */
   assessment?: { date: string; results: Record<string, number> };
+  /** Körpergewicht: macht Sätze mit und ohne Zusatzgewicht vergleichbar */
+  bodyweightKg?: number;
+  /** Coach-Pläne erst nach Bestätigung übernehmen (fehlt = der Coach plant selbstständig) */
+  confirmPlans?: boolean;
 }
+export const BODYWEIGHT = { min: 30, max: 250, fallback: 75 } as const;
 
 /** Phase: Zeitraum, in dem der Plan anders gilt. `to` fehlt = bis auf Weiteres (bis „Beenden“). */
 export type PhaseKind = "pause" | "vacation" | "injury" | "equipment";

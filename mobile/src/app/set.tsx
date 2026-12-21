@@ -24,7 +24,7 @@ function SetForm({ slot, setNo }: { slot: L.SlotView; setNo: number }) {
   const { t, rest, pick } = useApp()
   const ex = slot.step.exercise, target = slot.step.target
   const existing = slot.sets.find(x => x.set === setNo)
-  const init = L.prefill(slot.sets, slot.last?.sets ?? [], setNo, target, ex)
+  const init = L.prefill(slot.sets, slot.last?.sets ?? [], setNo, target, ex, slot.goal)
   const [value, setValue] = useState(init.value)
   const [weight, setWeight] = useState(init.weightKg)
   const [note, setNote] = useState(existing?.note ?? '')

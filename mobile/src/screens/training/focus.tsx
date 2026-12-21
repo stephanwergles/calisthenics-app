@@ -136,12 +136,12 @@ export function AllDone() {
 
 /** Übung im Fokus: Inhalt (scrollend, seitlich wischbar) und Erfassungs-Panel */
 export function FocusExercise({ slot, index, total }: { slot: L.SlotView; index: number; total: number }) {
-  const { t, slots, pick } = useApp()
+  const { t, coach, slots, pick } = useApp()
   // Platz für das native Erfassungs-Sheet (app/log-set.tsx) unter dem Inhalt
   const sheetHeight = useSetSheet().height
   const { step } = slot, ex = step.exercise
   const muscles = ex.muscles ?? []
-  const lastNotes = slot.last ? L.notesOf(slot.last.sets) : []
+  const notes = L.pastNotes(t.sessions, ex.id, t.today)
   const go = (by: 1 | -1) => { const n = slots[index + by]; if (n) { haptic(); pick(n.pid) } }
   const swipe = usePanGesture({
     activeOffsetX: [-24, 24], failOffsetY: [-14, 14], runOnJS: true,
@@ -194,6 +194,33 @@ export function FocusExercise({ slot, index, total }: { slot: L.SlotView; index:
                 </View>
               </View>
 
+              {/* zuerst, was du dir gemerkt hast (Band, Griff, Schulter) – das ändert, wie du den Satz angehst */}
+              {notes.length > 0 && (
+                <View style={{ gap: 10, padding: 14, borderRadius: radius.lg, borderCurve: 'continuous', borderWidth: 1, borderColor: color.accentLine, backgroundColor: color.accentDim }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Icon name="note" size={16} color={color.accent} />
+                    <Text variant="eyebrow" style={{ fontSize: 12 }}>{tr('coach.notesTitle')}</Text>
+                  </View>
+                  {notes.map(n => (
+                    <View key={`${n.date}-${n.set ?? 's'}`} style={{ gap: 1 }} accessible>
+                      <Text variant="body" selectable>{n.note}</Text>
+                      <Text variant="small">{n.set ? tr('coach.noteMeta', { date: L.fmtShortDate(n.date), set: n.set }) : tr('coach.noteMetaSession', { date: L.fmtShortDate(n.date) })}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {/* Coach: Vorgabe und Begründung für heute */}
+              {(slot.goal || (slot.reason && coach.leads)) && (
+                <View style={{ flexDirection: 'row', gap: 10, padding: 14, borderRadius: radius.lg, borderCurve: 'continuous', backgroundColor: color.card }}>
+                  <Icon name="target" size={18} color={color.accent} />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    {slot.goal && <Text variant="label">{tr('coach.goal', { value: L.fmtSet({ exercise: ex.id, progression: slot.pid, set: 1, value: slot.goal.value, ...(slot.goal.weightKg ? { weightKg: slot.goal.weightKg } : {}) }, ex) })}</Text>}
+                    {slot.reason ? <Text variant="muted">{slot.reason}</Text> : null}
+                  </View>
+                </View>
+              )}
+
               {ex.cues?.length ? (
                 <View style={{ gap: 10 }} accessibilityLabel={tr('training.focus.cues')}>
                   {ex.cues.map((c, i) => (
@@ -206,13 +233,6 @@ export function FocusExercise({ slot, index, total }: { slot: L.SlotView; index:
                   ))}
                 </View>
               ) : <Text variant="body">{ex.technique.execution}</Text>}
-
-              {lastNotes.map(n => (
-                <View key={n.set} style={{ flexDirection: 'row', gap: 10, padding: 12, borderRadius: radius.lg, backgroundColor: color.card }}>
-                  <Icon name="note" size={16} color={color.muted} />
-                  <Text variant="muted" style={{ flex: 1 }}>{tr('training.focus.lastNote', { set: n.set, note: n.note })}</Text>
-                </View>
-              ))}
 
               {slot.ready && step.next && (
                 <Button variant="outline" icon="up" block title={tr('training.focus.readyFor', { name: step.next.name })}

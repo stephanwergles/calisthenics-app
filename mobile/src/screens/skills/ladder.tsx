@@ -40,7 +40,7 @@ export function Ladder({ pid, focus }: { pid: string; focus?: string }) {
     : data.skills.some(sk => sk.targets.includes(p.pid)) ? 'skill'
     : pattern === 'isolation' ? 'accessory' : pattern === 'core' ? 'core' : 'strength'
   const sub = `${[region, L.BLOCK_LABEL[block as keyof typeof L.BLOCK_LABEL], stage].filter(Boolean).join(' · ')}${p.paused ? tr('skills.paused') : ''}`
-  const standing = L.stepStanding(t.sessions, p.step.exercise, p.step.target, p.step.nextTarget)
+  const standing = L.stepStanding(t.sessions, p.step.exercise, p.step.target, p.step.nextTarget, L.baseLoad(t.ix, t.state, p.step.exercise.id))
   const act = (a: 'unlock' | 'force' | 'back') => void switchStep(t, p, a)
   const ex = p.step.exercise
   const cues = ex.cues ?? []

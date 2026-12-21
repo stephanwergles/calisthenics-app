@@ -32,9 +32,9 @@ const PATTERN_LABEL: Record<Pattern, string> = {
   'horizontal-push': 'Druck horizontal', squat: 'Kniebeuge', hinge: 'Hüftstreckung', core: 'Rumpf', isolation: 'Isolation', conditioning: 'Kondition',
 }
 const ALWAYS: Equipment[] = ['floor', 'wall']
-const WARMUP_MIN = 10
-const HIGH = 2                       // ab dieser Sehnenbelastung gilt die Folgetag-Regel
-const PUSH_PULL_RATIO = 1.5          // Sätze Zug : Druck höchstens so weit auseinander
+export const WARMUP_MIN = 10
+export const HIGH = 2                       // ab dieser Sehnenbelastung gilt die Folgetag-Regel
+export const PUSH_PULL_RATIO = 1.5          // Sätze Zug : Druck höchstens so weit auseinander
 const HOLD_SETS = 3                  // erfüllte Voraussetzung halten: so viele Sätze (Kraft bleibt mit wenig Volumen)
 const PRACTICE_SETS = 3              // kurze Technik-Einheit eines Halte-Skills an einem Tag mit anderem Thema
 const CORE_PER_DAY = 2               // Auffüllen: höchstens so viele Rumpf-Übungen je Tag

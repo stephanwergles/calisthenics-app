@@ -107,7 +107,7 @@ Historie hängt weiter **pro Übungs-ID**, nie am Plan — deshalb darf ein Plan
 - Historie hängt weiter **pro Übungs-ID**, nie am Plan – Planversionen, eigene Workouts und Tagesanpassungen verlieren keine Daten.
 - `workouts` (global) und `weekplan` entfallen nach der Migration; die drei bisherigen Workouts werden mein Plan und eine Test-Fixture.
 - **Sessions:** `workout` zeigt heute per Relationship auf den globalen Katalog – Umstellung auf **Plan-Workout-Key + Namens-Snapshot**.
-- **KI** (Sprachmodell) nur als Übersetzer und Berater, der Plan bleibt regelbasiert: Freitext → Phase („Schulter links zwickt bei Dips“ → Verletzung Schulter, Dips ersetzen), Begründungen für Skill-Vorschläge, Wochenrückblick aus Notizen. Immer als Vorschlag mit Bestätigung.
+- **KI** (Sprachmodell) plant selbst (Entscheidung 21.12.2026, vorher nur Berater): Vorschlag → Prüfung durch Regeln und zweiten Durchgang → Reparatur → Übernehmen, siehe „KI-Coach“ in CLAUDE.md. Noch offen: Freitext → Phase („Schulter links zwickt bei Dips“ → Verletzung Schulter, Dips ersetzen).
 - Jedes neue Nutzerfeld durch `src/sync/convert.ts` + Roundtrip-Test (siehe CLAUDE.md).
 - **Prototyp:** `src/domain/generator.ts` mit `src/seed/exercise-meta.json` und `skills.json` (ohne UI/Payload, `node scripts/generate-plan.ts`) – erkennt Tagesthemen heute selbst; nächster Schritt: Split-Vorlagen als Eingabe.
 
@@ -250,7 +250,8 @@ Zeitpunkt: parallel zu 3.1 möglich (dort geht es um Katalog und Server), **fert
   - Skills als Gerüst: erreichte Skills und Stufen schalten **Körper-Zustände** frei (z. B. „Zugkraft“, „Stütz“, „Balance“, „Rumpf“, „Beine“ je mit Stufen) – abgeleitet aus den Leitern, nicht aus Trainingsmenge
   - **Visualisierung des Nutzers:** Figur aus der 3D-Pipeline (`art/`), die je nach Zustand sichtbar Stärken zeigt (Regionen aufgehellt, gemeisterte Skills als Pose), plus Verlauf „vorher/jetzt“
   - Leitplanken: keine Belohnung für Volumen oder Serien um jeden Preis (Sehnenschutz, Pausen zählen nicht negativ), alles aus vorhandenen Daten (Stufen, Skills, Bestwerte)
-- [ ] KI-Unterstützung (Sprachmodell, immer als Vorschlag mit Bestätigung): Freitext → Phase/Verletzung, Erklärung der Skill-Vorschläge, Wochenrückblick aus Notizen
+- [x] KI-Coach: plant die Woche aus Einheiten und Notizen, mit Prüfrunde, Beobachtungen, Tipps und Skill-Empfehlungen
+- [ ] KI-Coach: Freitext → Phase/Verletzung
 - [ ] Plan selbst bleibt regelbasiert – kein ML für die Planung
 
 ### Später / bewusst nicht jetzt

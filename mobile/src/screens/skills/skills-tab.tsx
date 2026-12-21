@@ -76,14 +76,20 @@ export function SkillsTab() {
 /** Ziele (bis zu fünf Skills) mit Fortschritt, darunter Vorschläge mit konkreter Begründung.
     Ziele setzt man auf der Skill-Seite oder direkt hier – eine eigene Auswahlseite gibt es nur im Onboarding. */
 function Goals() {
-  const { t } = useApp()
+  const { t, coach } = useApp()
   const { goals: ids, full, toggle } = useGoalToggle(t)
   const { skills, meta } = catalogData(t.ix.catalog)
   const goals = ids.flatMap(id => {
     const skill = skills.find(s => s.id === id)
     return skill ? [{ skill, p: L.goalProgress(t.ix, t.state, t.sessions, skill) }] : []
   })
-  const ideas = L.goalIdeas(t.ix, t.state, skills, meta)
+  // Empfehlungen des Coachs (aus Einheiten und Notizen) gehen vor denen aus den Stufen
+  const fromCoach = (coach.on ? coach.report?.skills ?? [] : []).flatMap(x => {
+    const skill = skills.find(s => s.id === x.skill)
+    return skill && !ids.includes(x.skill) ? [{ skill: x.skill, name: skill.name, label: tr(`coach.when.${x.when}`), strong: x.when === 'now', reason: x.reason }] : []
+  })
+  const ideas: Idea[] = fromCoach.length ? fromCoach
+    : L.goalIdeas(t.ix, t.state, skills, meta).map(x => ({ ...x, label: tr(`profile.goals.tier.${x.tier}`), strong: x.tier === 'next' }))
   return (
     <>
       <SectionTitle title={tr('skills.yourGoals')} />
@@ -99,7 +105,7 @@ function Goals() {
       {ideas.length > 0 && (
         <>
           <SectionTitle title={tr('skills.ideas')} style={{ marginBottom: 0 }} />
-          <Text variant="muted">{tr('skills.ideasHint')}</Text>
+          <Text variant="muted">{fromCoach.length ? tr('coach.skillsHint') : tr('skills.ideasHint')}</Text>
           <Group>
             {ideas.map(x => <IdeaRow key={x.skill} idea={x} full={full} onAdd={() => toggle(x.skill, true)} />)}
           </Group>
@@ -109,15 +115,17 @@ function Goals() {
   )
 }
 
+interface Idea { skill: string; name: string; label: string; strong: boolean; reason: string }
+
 /** Vorschlag: Einstufung, Name, Begründung – Tippen öffnet die Skill-Seite, rechts direkt als Ziel */
-function IdeaRow({ idea, full, onAdd }: { idea: L.GoalIdea; full: boolean; onAdd: () => void }) {
-  const tier = tr(`profile.goals.tier.${idea.tier}`)
+function IdeaRow({ idea, full, onAdd }: { idea: Idea; full: boolean; onAdd: () => void }) {
+  const tier = idea.label
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${idea.name}, ${tier}, ${idea.reason}`}
         onPress={() => { platform().signals.haptic('tap'); router.push({ pathname: '/skill/[id]', params: { id: idea.skill } }) }}
         style={({ pressed }) => ({ flex: 1, gap: 3, paddingVertical: 13, paddingLeft: 16, paddingRight: 8, minHeight: 64, backgroundColor: pressed ? 'rgba(255,255,255,0.06)' : 'transparent' })}>
-        <Text variant="eyebrow" style={{ fontSize: 11, letterSpacing: 1.2, color: idea.tier === 'next' ? color.accent : color.muted }}>{tier}</Text>
+        <Text variant="eyebrow" style={{ fontSize: 11, letterSpacing: 1.2, color: idea.strong ? color.accent : color.muted }}>{tier}</Text>
         <Text variant="title" style={{ fontSize: 20, lineHeight: 22 }}>{idea.name}</Text>
         <Text variant="small">{idea.reason}</Text>
       </Pressable>

@@ -93,7 +93,7 @@ function SetInput({ slot, setNo, note }: { slot: L.SlotView; setNo: number; note
   const { t, rest, pick, setRestView } = useApp()
   const ex = slot.step.exercise, target = slot.step.target
   const seconds = ex.unit === 'seconds'
-  const init = L.prefill(slot.sets, slot.last?.sets ?? [], setNo, target, ex)
+  const init = L.prefill(slot.sets, slot.last?.sets ?? [], setNo, target, ex, slot.goal)
   const [value, setValue] = useState(init.value)
   const [weight, setWeight] = useState(init.weightKg)
   const stepBy = seconds ? 5 : 1
@@ -111,9 +111,12 @@ function SetInput({ slot, setNo, note }: { slot: L.SlotView; setNo: number; note
     rest.start(target.restSec)
     // Rückmeldung für den Pausen-Screen: Wert und Vergleich zum gleichen Satz beim letzten Mal
     const before = slot.last?.sets.find(x => x.set === setNo)
-    const d = before ? value - before.value : null
+    // Zusatzgewicht zählt mit: verglichen wird der Gegenwert ohne Gewicht
+    const base = L.baseLoad(t.ix, t.state, ex.id)
+    const mixed = !!weight || !!before?.weightKg
+    const d = before ? Math.round(L.setScore({ ...before, value, weightKg: weight || undefined }, ex.unit, base) - L.setScore(before, ex.unit, base)) : null
     const unit = seconds ? 's' : tr('training.unitReps')
-    const summary = `${value}${weight ? ` +${weight} kg` : ''} ${unit}${d === null ? '' : d === 0 ? tr('training.focus.sameAsLast') : tr('training.focus.vsLast', { d: `${d > 0 ? '+' : '−'}${Math.abs(d)}` })}`
+    const summary = `${value}${weight ? ` +${weight} kg` : ''} ${unit}${d === null ? '' : d === 0 ? tr('training.focus.sameAsLast') : tr('training.focus.vsLast', { d: `${d > 0 ? '+' : '−'}${Math.abs(d)}` })}${d !== null && mixed ? ` (${tr('coach.weighted')})` : ''}`
     // letzter geplanter Satz → nach der Pause geht es mit der nächsten offenen Übung weiter
     if (L.nextSetNo({ sets: [...slot.sets, { exercise: ex.id, progression: slot.pid, set: setNo, value: 0 }], planned: slot.planned }) === null) pick(undefined)
     if (target.restSec > 0) setRestView(summary)

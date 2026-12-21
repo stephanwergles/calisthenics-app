@@ -37,8 +37,18 @@ export default function Datenschutz() {
       <p>[Hosting-Anbieter, Standort/Land, Auftragsverarbeitungsvertrag]. Verbindungen sind per HTTPS verschlüsselt.
         Server-Protokolle (IP-Adresse, Zeitpunkt, angefragte Adresse) werden [Dauer] aufbewahrt.</p>
 
+      <h2>KI-Coach (optional)</h2>
+      <p>Schaltest du den KI-Coach ein, wertet ein Sprachmodell von [Anthropic, PBC, USA – Auftragsverarbeitung,
+        Standardvertragsklauseln] deine Trainingsdaten aus und schlägt daraus deinen Plan vor. Übermittelt werden Einheiten,
+        Notizen, Cardio-Einträge, Ziele, Ausrüstung, Trainingstage, Phasen (z. B. Verletzungen), Trainingsstand und
+        Körpergewicht, soweit angegeben. Name und E-Mail-Adresse übermitteln wir nicht; Notizen gehen so mit, wie du sie
+        geschrieben hast. [Speicherdauer bei Anthropic]</p>
+      <p>Grundlage ist deine gesonderte ausdrückliche Einwilligung (Art. 9 Abs. 2 lit. a, Art. 49 Abs. 1 lit. a DSGVO). Du
+        widerrufst sie unter „Profil → KI-Coach“; danach geht nichts mehr an Anthropic. Ohne KI-Coach ist Lever vollständig
+        nutzbar.</p>
+
       <h2>Keine Werbung, kein Tracking</h2>
-      <p>Lever nutzt keine Werbe- oder Tracking-Dienste und gibt keine Daten an Dritte weiter. Übungsvideos auf YouTube öffnen
+      <p>Lever nutzt keine Werbe- oder Tracking-Dienste und gibt keine Daten an Dritte weiter, außer an die hier genannten Dienstleister. Übungsvideos auf YouTube öffnen
         sich nur auf deinen Wunsch in YouTube.</p>
 
       <h2>Widerruf, Löschung, Auskunft</h2>

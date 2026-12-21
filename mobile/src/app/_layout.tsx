@@ -68,6 +68,7 @@ function Root({ fonts }: { fonts: boolean }) {
           <Stack.Screen name="day/[id]" options={modalWithHeader()} />
           <Stack.Screen name="summary/[id]" options={{ ...modal(), gestureEnabled: true }} />
           <Stack.Screen name="suggestion" options={modalWithHeader()} />
+          <Stack.Screen name="coach" options={modalWithHeader()} />
           {/* Bereiche mit eigener Push-Navigation (Stack im Modal) */}
           <Stack.Screen name="profile" options={modal()} />
           <Stack.Screen name="templates" options={modal()} />

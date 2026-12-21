@@ -21,7 +21,7 @@ import { APP_VERSION, manualSync, profileSummary, syncStatus } from './shared'
 const go = (path: string) => () => router.push(path as Href)
 
 export function ProfileHome() {
-  const { t, localeChoice } = useApp()
+  const { t, coach, localeChoice } = useApp()
   const s = t.sync
   const sets = t.sessions.reduce((n, x) => n + x.sets.length, 0)
   const sum = profileSummary(t)
@@ -72,9 +72,11 @@ export function ProfileHome() {
 
         <GroupLabel title={tr('profile.section.training')} />
         <ListGroup rows={[
+          { title: tr('coach.title'), subtitle: tr('coach.row.sub'), trailing: tr(coach.on ? 'coach.row.on' : 'coach.row.off'), icon: 'bolt', onPress: go('/profile/coach') },
           { title: tr('profile.row.goals'), subtitle: sum.goals, icon: 'target', onPress: () => { router.dismissAll(); router.navigate('/skills') } },
           { title: tr('profile.row.equipment'), subtitle: sum.equipment, icon: 'dumbbell', onPress: go('/profile/equipment') },
           { title: tr('profile.row.days'), subtitle: sum.days, icon: 'calendar', onPress: go('/profile/days') },
+          { title: tr('coach.body.row'), subtitle: sum.body, icon: 'user', onPress: go('/profile/body') },
           { title: tr('profile.row.assessment'), subtitle: sum.assessment, icon: 'gauge', onPress: go('/profile/assessment') },
         ]} />
 
