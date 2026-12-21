@@ -1,10 +1,9 @@
-/* Training im Fokus (Web: FocusView): eine Übung füllt den Screen – 3D-Clip, Kernpunkte, darunter
-   das Erfassungs-Panel mit Satz-Kacheln, großem Zähler und Speichern. Oben: minimieren (auch per
-   Wischen nach unten), Dauer bzw. laufende Pause, Übungsliste, Fortschritt je Übung. Wischen nach
-   links/rechts wechselt die Übung. Technik, Stufe, Überspringen, Pausieren: Technik-Sheet. */
-import { useEffect, useState } from 'react'
+/* Training im Fokus (Web: FocusView): eine Übung füllt den Screen – Figur frei oben, darunter Stufe
+   und Muskeln als graue Zeile mit „Technik“ und ⋯, der Name und als größte Zeile, was jetzt zu tun
+   ist („Satz 1 von 3 · 4–6 Wdh.“) mit „Letztes Mal“; dann die Kernpunkte. Darunter liegt das native
+   Erfassungs-Sheet. Oben: minimieren (auch per Wischen nach unten), Dauer leise mit Uhr, Übungsliste,
+   Fortschritt je Übung als eine 44-pt-Zeile. Wischen nach links/rechts wechselt die Übung. */
 import { KeyboardAvoidingView, Pressable, ScrollView, View } from 'react-native'
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 import Animated, { FadeIn } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
@@ -16,6 +15,7 @@ import { t as tr, tn } from '@lever/core/i18n/index.ts'
 import { useApp } from '@/state/app'
 import { Button, ButtonRow, color, ExerciseMedia, ExerciseStill, font, GUTTER, Icon, radius, sf, space, Text } from '@/ui'
 import { setSheet, useSetSheet } from '@/state/set-sheet'
+import { showMenu } from './parts'
 
 const haptic = (k: 'tap' | 'success' = 'tap') => platform().signals.haptic(k)
 /** Höhe der nativen Navigationsleiste unter der Statusleiste (Inhalt beginnt darunter) */
@@ -25,9 +25,9 @@ const NAV_BAR = 50
 export const minimize = () => { if (setSheet.get().open) router.dismiss(2); else if (router.canGoBack()) router.back(); else router.replace('/') }
 export const openList = () => router.push({ pathname: '/exercises', params: { from: 'training' } })
 
-/** Kopf: Minimieren, Uhr (Dauer oder Pause), Übungsliste, Fortschritt je Übung */
-export function FocusTop() {
-  const { t, rest, restView, slots, focusSlot, pick, setRestView, askEnd } = useApp()
+/** Kopf: Minimieren, Dauer (leise, mit Uhr) bzw. laufende Pause, Übungsliste, Fortschritt je Übung */
+export function FocusTop({ restShown }: { restShown: boolean }) {
+  const { t, rest, slots, focusSlot, pick, setRestView, askEnd } = useApp()
   const now = useNow(!!t.active)
   const insets = useSafeAreaInsets()
   const resting = rest.running || rest.ringing
@@ -39,10 +39,6 @@ export function FocusTop() {
     onDeactivate: e => { if (e.translationY > 70 || e.velocityY > 700) minimize() },
   })
   const duration = t.active ? L.fmtDuration(Math.max(0, now - t.active.start) / 1000) : ''
-
-  // Uhr unter der Toolbar (nicht als nativer Titel – der wurde nicht zuverlässig neu gezeichnet):
-  // Trainingsdauer immer sichtbar, laufende Pause daneben (antippen öffnet den Pausen-Screen)
-  const restShown = restView !== null && resting
   // laufende Pause als eigener nativer Toolbar-Knopf (Glas): antippbar – die Toolbar liegt über
   // dem Inhalt und nimmt sonst jeden Tipp in ihrer Zeile ab
   const restLabel = rest.ringing ? '0:00' : L.fmtClock(rest.remaining)
@@ -50,7 +46,7 @@ export function FocusTop() {
   return (
     <GestureDetector gesture={pan}>
       {/* Kopf als native iOS-Toolbar (Glas): links minimieren, rechts Übungen | Stopp als Kapsel */}
-      <View style={{ paddingTop: insets.top + NAV_BAR, paddingHorizontal: GUTTER, gap: 4 }}>
+      <View style={{ paddingTop: insets.top + NAV_BAR, paddingHorizontal: GUTTER }}>
         {/* Pausen-Screen offen: native Toolbar ausblenden, sonst liegt sie darüber */}
         <Stack.Screen options={{ headerShown: !restShown }} />
         <Stack.Toolbar placement="left">
@@ -67,35 +63,41 @@ export function FocusTop() {
           <Stack.Toolbar.Button icon={sf('list') as never} onPress={openList} accessibilityLabel={tr('training.focus.allExercises')} />
           {t.active ? <Stack.Toolbar.Button icon={sf('stop') as never} onPress={() => void askEnd()} accessibilityLabel={tr('training.bar.stop')} /> : null}
         </Stack.Toolbar>
-        {/* Uhr in der Zeile der Toolbar-Knöpfe (zwischen Minimieren und Übungen | Stopp), über der
-            nativen Leiste gezeichnet; box-none lässt Tipps neben der Uhr zu den Knöpfen durch */}
-        {/* Trainingsdauer in der Zeile der Toolbar-Knöpfe; während der Pause links neben Minimieren,
-            weil rechts die Pause steht */}
+        {/* Trainingsdauer leise in der Zeile der Toolbar-Knöpfe (grau, mit Uhr) – große helle Zeiten
+            bleiben Pause und Haltezeit; während der Pause links neben Minimieren, rechts steht die Pause */}
         {duration ? (
-          <View pointerEvents="none" style={{ position: 'absolute', top: insets.top, left: resting ? 76 : 0, right: resting ? undefined : 0, height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: resting ? 'flex-start' : 'center', zIndex: 10 }}>
-            <Text accessibilityLabel={tr('training.focus.duration', { time: duration })}
-              style={{ fontFamily: font.display, fontSize: resting ? 18 : 20, color: resting ? color.muted : color.text, fontVariant: ['tabular-nums'] }}>{duration}</Text>
+          <View pointerEvents="none" style={{ position: 'absolute', top: insets.top, left: resting ? 76 : 0, right: resting ? undefined : 0, height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: resting ? 'flex-start' : 'center', gap: 5, zIndex: 10 }}
+            accessible accessibilityLabel={tr('training.focus.duration', { time: duration })}>
+            <Icon name="clock" size={14} color={color.muted} />
+            <Text style={{ fontFamily: font.bodySemi, fontSize: 15, color: color.muted, fontVariant: ['tabular-nums'] }}>{duration}</Text>
           </View>
         ) : null}
-        {/* Fortschritt je Übung – antippbar; VoiceOver: wischen hoch/runter wechselt die Übung */}
-        <View accessible accessibilityRole="adjustable" accessibilityLabel={tr('training.focus.exercises')}
+        {/* Fortschritt je Übung: eine 44-pt-Zeile, die die Übungsliste öffnet; die Balken sind nur Anzeige.
+            VoiceOver: wischen hoch/runter wechselt die Übung */}
+        <Pressable onPress={() => { haptic(); openList() }} accessibilityRole="adjustable"
+          accessibilityLabel={tr('training.run.openList')}
           accessibilityValue={{ text: focusSlot ? tr('training.focus.position', { i: index + 1, n: slots.length, name: focusSlot.step.exercise.name }) : tr('training.strong') }}
-          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-          onAccessibilityAction={e => go(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
-          style={{ flexDirection: 'row', gap: 4 }}>
-          {slots.map(s => {
-            const cur = s.pid === focusSlot?.pid
-            return (
-              <Pressable key={s.pid} onPress={() => { haptic(); pick(s.pid) }} hitSlop={{ top: 6, bottom: 6 }}
-                style={{ flex: 1, height: 30, justifyContent: 'center' }}>
-                <View style={{
-                  height: cur ? 6 : 4, borderRadius: 3,
-                  backgroundColor: cur ? color.accent : s.state === 'done' ? color.chalk : s.state === 'open' ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.07)',
+          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }, { name: 'activate' }]}
+          onAccessibilityAction={e => { const a = e.nativeEvent.actionName; if (a === 'activate') openList(); else go(a === 'increment' ? 1 : -1) }}
+          style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', gap: 8, opacity: pressed ? 0.7 : 1 })}>
+          {index >= 0 && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Text style={{ fontFamily: font.bodySemi, fontSize: 14, lineHeight: 18, color: color.text }}>{tr('training.run.exerciseOf', { i: index + 1, n: slots.length })}</Text>
+              <Icon name="right" size={11} color={color.muted} />
+            </View>
+          )}
+          <View style={{ flexDirection: 'row', gap: 4 }}>
+            {slots.map(s => {
+              const cur = s.pid === focusSlot?.pid
+              return (
+                <View key={s.pid} style={{
+                  flex: 1, height: 4, borderRadius: 2,
+                  backgroundColor: cur ? color.accent : s.state === 'done' ? color.done : s.state === 'open' ? color.track : 'rgba(255,255,255,0.07)',
                 }} />
-              </Pressable>
-            )
-          })}
-        </View>
+              )
+            })}
+          </View>
+        </Pressable>
       </View>
     </GestureDetector>
   )
@@ -134,8 +136,8 @@ export function AllDone() {
   )
 }
 
-/** Übung im Fokus: Inhalt (scrollend, seitlich wischbar) und Erfassungs-Panel */
-export function FocusExercise({ slot, index, total }: { slot: L.SlotView; index: number; total: number }) {
+/** Übung im Fokus: Inhalt (scrollend, seitlich wischbar); das Erfassungs-Sheet liegt darunter */
+export function FocusExercise({ slot, index }: { slot: L.SlotView; index: number; total: number }) {
   const { t, coach, slots, pick } = useApp()
   // Platz für das native Erfassungs-Sheet (app/log-set.tsx) unter dem Inhalt
   const sheetHeight = useSetSheet().height
@@ -150,7 +152,22 @@ export function FocusExercise({ slot, index, total }: { slot: L.SlotView; index:
       else if (e.translationX > 60 || e.velocityX > 600) go(-1)
     },
   })
-  const label = `${L.BLOCK_LABEL[slot.block]} · ${index + 1}/${total}${step.total > 1 ? ` · ${tr('logic.stage', { i: step.index + 1, n: step.total })}` : ''}`
+  const parts = L.targetParts(step.target, ex, slot.planned)
+  const setNo = slot.state === 'open' ? L.nextSetNo(slot) : null
+  const now = setNo !== null
+    ? tr('training.run.setOf', { set: setNo, planned: slot.planned, target: parts.perSet })
+    : tn('training.run.allSets', slot.planned, { target: parts.perSet })
+  const last = slot.last?.sets.length ? L.fmtSetValues(slot.last.sets, ex) : null
+
+  // ⋯: Später machen (nächste offene Übung vorziehen), Heute überspringen, Stufe wechseln
+  const later = slots.slice(index + 1).concat(slots.slice(0, index)).find(s => s.state === 'open' && s.pid !== slot.pid)
+  const more = () => showMenu(ex.name, [
+    ...(later && slot.state === 'open' ? [{ title: tr('training.run.later'), onPress: () => pick(later.pid) }] : []),
+    slot.state === 'skipped'
+      ? { title: tr('training.run.undoSkip'), onPress: () => t.updateToday(x => L.withSkip(x, ex.id, false)) }
+      : { title: tr('training.run.skip'), onPress: () => t.updateToday(x => L.withSkip(x, ex.id, true)) },
+    ...(step.total > 1 ? [{ title: tr('training.run.changeStage'), onPress: () => router.push({ pathname: '/progression/[pid]', params: { pid: slot.pid, step: ex.id } }) }] : []),
+  ])
 
   return (
     <KeyboardAvoidingView behavior={process.env.EXPO_OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
@@ -158,48 +175,38 @@ export function FocusExercise({ slot, index, total }: { slot: L.SlotView; index:
         <View style={{ flex: 1 }}>
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: GUTTER, paddingTop: space.sm, paddingBottom: sheetHeight + space.xl, gap: space.lg }}>
             <Animated.View entering={FadeIn.duration(180)} style={{ gap: space.lg }}>
-              {/* Bild mit allem, was zur Übung gehört: Einordnung und Technik oben, Name und Muskeln unten
-                  über einem Verlauf – so bleibt es auch über dem Erfassungs-Sheet sichtbar */}
-              <View style={{ width: '100%', aspectRatio: 1, borderRadius: radius.card, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: color.card }}>
+              {/* Figur frei, nichts darüber – Titel und Ziel stehen darunter */}
+              <View style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: radius.card, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: color.card }}>
                 <ExerciseMedia exercise={ex} interactive={false} label={tr('training.focus.movement', { name: ex.name })} style={{ width: '100%', height: '100%', borderRadius: 0 }} />
-                <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: '55%' }}>
-                  <Svg width="100%" height="100%" style={{ position: 'absolute' }}>
-                    <Defs>
-                      <LinearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
-                        <Stop offset="0" stopColor={color.bg} stopOpacity="0" />
-                        <Stop offset="0.55" stopColor={color.bg} stopOpacity="0.7" />
-                        <Stop offset="1" stopColor={color.bg} stopOpacity="0.95" />
-                      </LinearGradient>
-                    </Defs>
-                    <Rect width="100%" height="100%" fill="url(#fade)" />
-                  </Svg>
-                </View>
-                <View pointerEvents="box-none" style={{ position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <View style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: 'rgba(16,16,16,0.72)' }}>
-                    <Text variant="eyebrow" style={{ fontSize: 12 }}>{label}</Text>
-                  </View>
-                  <Button size="sm" icon="info" title={tr('training.focus.technique')} onPress={() => router.push({ pathname: '/exercise', params: { pid: slot.pid } })} />
-                </View>
-                <View pointerEvents="none" style={{ position: 'absolute', left: 16, right: 16, bottom: 14, gap: 8 }}>
-                  <Text variant="display" style={{ fontSize: 34, lineHeight: 33 }} accessibilityRole="header">{ex.name}</Text>
+              </View>
+
+              {/* Stufe und Muskeln als graue Zeilen (nicht anfassbar), rechts Technik und ⋯ */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: -4 }}>
+                <View style={{ flex: 1, gap: 1 }}>
+                  {step.total > 1 ? <Text variant="small" style={{ fontFamily: font.bodySemi }}>{tr('logic.stage', { i: step.index + 1, n: step.total })}</Text> : null}
                   {muscles.length > 0 && (
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }} accessible accessibilityLabel={`${tr('training.focus.muscles')}: ${muscles.join(', ')}`}>
-                      {muscles.map((m, i) => (
-                        <View key={m} style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: i < 2 ? 'rgba(212,255,58,0.16)' : 'rgba(255,255,255,0.10)' }}>
-                          <Text style={{ fontFamily: font.bodySemi, fontSize: 13, color: i < 2 ? color.accent : color.text }}>{m}</Text>
-                        </View>
-                      ))}
-                    </View>
+                    <Text variant="small" numberOfLines={1} accessibilityLabel={`${tr('training.focus.muscles')}: ${muscles.join(', ')}`}>{muscles.join(' · ')}</Text>
                   )}
                 </View>
+                <Button icon="info" title={tr('training.focus.technique')} onPress={() => router.push({ pathname: '/exercise', params: { pid: slot.pid } })} />
+                <Button icon="more" label={tr('training.run.more')} onPress={more} />
+              </View>
+
+              {/* Name, darunter groß, was jetzt dran ist, und das letzte Mal */}
+              <View style={{ gap: 4, marginTop: -4 }}>
+                <Text variant="display" style={{ fontSize: 24, lineHeight: 25 }} accessibilityRole="header">{ex.name}</Text>
+                <Text style={{ fontFamily: font.display, fontSize: 32, lineHeight: 36, color: color.text }}>
+                  {now}{parts.perSide ? <Text style={{ fontFamily: font.displaySemi, fontSize: 18, color: color.text }}> {tr('training.perSide')}</Text> : null}
+                </Text>
+                {last ? <Text variant="muted">{tr('training.focus.lastTime', { sets: last })}</Text> : null}
               </View>
 
               {/* zuerst, was du dir gemerkt hast (Band, Griff, Schulter) – das ändert, wie du den Satz angehst */}
               {notes.length > 0 && (
-                <View style={{ gap: 10, padding: 14, borderRadius: radius.lg, borderCurve: 'continuous', borderWidth: 1, borderColor: color.accentLine, backgroundColor: color.accentDim }}>
+                <View style={{ gap: 8 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Icon name="note" size={16} color={color.accent} />
-                    <Text variant="eyebrow" style={{ fontSize: 12 }}>{tr('coach.notesTitle')}</Text>
+                    <Icon name="note" size={15} color={color.muted} />
+                    <Text variant="eyebrow" style={{ fontSize: 11 }}>{tr('coach.notesTitle')}</Text>
                   </View>
                   {notes.map(n => (
                     <View key={`${n.date}-${n.set ?? 's'}`} style={{ gap: 1 }} accessible>
@@ -212,8 +219,8 @@ export function FocusExercise({ slot, index, total }: { slot: L.SlotView; index:
 
               {/* Coach: Vorgabe und Begründung für heute */}
               {(slot.goal || (slot.reason && coach.leads)) && (
-                <View style={{ flexDirection: 'row', gap: 10, padding: 14, borderRadius: radius.lg, borderCurve: 'continuous', backgroundColor: color.card }}>
-                  <Icon name="target" size={18} color={color.accent} />
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <Icon name="target" size={17} color={color.muted} />
                   <View style={{ flex: 1, gap: 2 }}>
                     {slot.goal && <Text variant="label">{tr('coach.goal', { value: L.fmtSet({ exercise: ex.id, progression: slot.pid, set: 1, value: slot.goal.value, ...(slot.goal.weightKg ? { weightKg: slot.goal.weightKg } : {}) }, ex) })}</Text>}
                     {slot.reason ? <Text variant="muted">{slot.reason}</Text> : null}
@@ -221,14 +228,13 @@ export function FocusExercise({ slot, index, total }: { slot: L.SlotView; index:
                 </View>
               )}
 
+              {/* Kernpunkte: Ziffern grau ohne Kreis, je eine Zeile */}
               {ex.cues?.length ? (
                 <View style={{ gap: 10 }} accessibilityLabel={tr('training.focus.cues')}>
                   {ex.cues.map((c, i) => (
-                    <View key={i} style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
-                      <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: color.card2, alignItems: 'center', justifyContent: 'center' }}>
-                        <Text style={{ fontFamily: font.display, fontSize: 15, color: color.accent }}>{i + 1}</Text>
-                      </View>
-                      <Text variant="body" style={{ flex: 1, paddingTop: 2 }}>{c}</Text>
+                    <View key={i} style={{ flexDirection: 'row', gap: 14, alignItems: 'flex-start' }}>
+                      <Text style={{ width: 12, fontFamily: font.display, fontSize: 16, lineHeight: 22, color: color.muted }}>{i + 1}</Text>
+                      <Text variant="body" style={{ flex: 1 }}>{c}</Text>
                     </View>
                   ))}
                 </View>
@@ -256,12 +262,16 @@ export function CircuitCard({ id }: { id: string }) {
   const last = L.lastCircuitResult(t.sessions, c.id, t.today)
   const go = () => { if (!t.active) t.startSession(t.workout); router.push({ pathname: '/circuit-run', params: { cid: c.id } }) }
   return (
-    <View style={{ backgroundColor: color.card, borderRadius: radius.card, borderCurve: 'continuous', borderWidth: 1, borderColor: done ? color.line : color.accentLine, padding: 16, gap: 10 }}>
+    <View style={{ backgroundColor: color.card, borderRadius: radius.card, borderCurve: 'continuous', borderWidth: 1, borderColor: color.line, padding: 16, gap: 10 }}>
       <View style={{ gap: 3 }}>
         <Text variant="eyebrow" style={{ fontSize: 11 }}>{tr('circuit.section')}</Text>
         <Text variant="title" style={{ fontSize: 22 }}>{L.fmtCircuitRule(c)}</Text>
-        {done ? <Text variant="label" style={{ color: color.accent }}>{L.fmtCircuitResult(c, done)}</Text>
-          : last ? <Text variant="small">{tr('circuit.last', { value: L.fmtCircuitResult(c, last.r) })}</Text> : null}
+        {done ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Icon name="checkCircle" size={15} color={color.done} />
+            <Text variant="label">{L.fmtCircuitResult(c, done)}</Text>
+          </View>
+        ) : last ? <Text variant="small">{tr('circuit.last', { value: L.fmtCircuitResult(c, last.r) })}</Text> : null}
       </View>
       {/* die Runde: jede Übung mit Bild und Zahl */}
       <View style={{ gap: 8 }} accessibilityLabel={`${tr('circuit.perRound')}: ${L.fmtCircuitItems(t.ix, c)}`}>
@@ -270,7 +280,7 @@ export function CircuitCard({ id }: { id: string }) {
           return (
             <View key={`${x.exercise}-${i}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               {e ? <ExerciseStill exercise={e} size={18} style={{ width: 48, height: 48, borderRadius: radius.lg, borderCurve: 'continuous' }} /> : null}
-              <Text variant="num" style={{ fontSize: 24, minWidth: 44, color: color.accent }}>{e?.unit === 'seconds' ? `${x.reps}s` : x.reps}</Text>
+              <Text variant="num" style={{ fontSize: 24, minWidth: 44 }}>{e?.unit === 'seconds' ? `${x.reps}s` : x.reps}</Text>
               <Text variant="label" style={{ flex: 1 }} numberOfLines={2}>{e?.name ?? x.exercise}</Text>
             </View>
           )

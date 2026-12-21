@@ -12,8 +12,8 @@ import { platform } from '@lever/core/platform.ts'
 import { t as tr, tn } from '@lever/core/i18n/index.ts'
 import { useApp } from '@/state/app'
 import { CloseButton } from '@/navigation'
-import { Button, color, font, Icon, radius, SectionTitle, SheetScreen, space, Text } from '@/ui'
-import { ChecklistGroup, ExerciseRow, NoteInput, ProgressBar } from './parts'
+import { Button, color, ExerciseStill, font, Icon, radius, SectionTitle, SheetScreen, space, Text } from '@/ui'
+import { ChecklistGroup, ExerciseRow, NoteInput, ProgressBar, TargetFigure } from './parts'
 import { CircuitCard } from './focus'
 
 type Mode = 'list' | 'edit' | 'add' | 'save'
@@ -43,7 +43,18 @@ export function PlanScreen() {
   const done = counted.reduce((n, s) => n + Math.min(s.sets.length, s.planned), 0)
   const skipped = slots.filter(s => s.state === 'skipped').length
   const paused = slots.filter(s => s.state === 'paused').length
-  const sub = `${w.name} · ${counted.length || !L.circuitsOf(w).length ? `${tn('training.plan.exercises', counted.length)} · ${tn('training.plan.sets', planned)}` : L.circuitsOf(w).map(L.fmtCircuitRule).join(' · ')}${skipped ? ` · ${tr('training.plan.skippedN', { n: skipped })}` : ''}${paused ? ` · ${tr('training.plan.pausedN', { n: paused })}` : ''}`
+  const minutes = L.estimateMinutes(t.sessions, t.workout)
+  const circuitsOnly = !counted.length && L.circuitsOf(w).length > 0
+  const exercises = tn('training.plan.exercises', counted.length), sets = tn('training.plan.sets', planned)
+  const meta = [
+    circuitsOnly ? L.circuitsOf(w).map(L.fmtCircuitRule).join(' · ')
+      : t.active ? tr('training.list.runningNoTime', { done: counted.filter(s => s.state === 'done').length, total: counted.length })
+      : minutes ? tr('training.list.meta', { exercises, sets, min: minutes }) : tr('training.list.metaNoTime', { exercises, sets }),
+    skipped ? tr('training.plan.skippedN', { n: skipped }) : null,
+    paused ? tr('training.plan.pausedN', { n: paused }) : null,
+  ].filter(Boolean).join(' · ')
+  // Hauptaktion unten: vor dem Start „Training starten“, im Training „Weiter: <nächste offene Übung>“
+  const nextOpen = slots.find(s => s.pid === focus && s.state === 'open') ?? slots.find(s => s.state === 'open')
 
   const header = (
     <>
@@ -68,76 +79,142 @@ export function PlanScreen() {
     }} /></>
   )
 
-  const editing = mode === 'edit'
+  if (mode === 'edit') return (
+    <>
+      {header}
+      <SheetScreen title={tr('training.plan.adjust')} sub={w.name}
+        footer={<Button variant="primary" size="lg" icon="check" block title={tr('training.done')} onPress={() => setMode('list')} />}>
+        <Adjust onAdd={() => setMode('add')} onSave={() => setMode('save')} />
+      </SheetScreen>
+    </>
+  )
+
   return (
     <>
       {header}
-      <SheetScreen title={L.workoutFocus(t.ix, w)} sub={sub}
-        footer={editing
-          ? <Button variant="primary" size="lg" icon="check" block title={tr('training.done')} onPress={() => setMode('list')} />
-          : onStart ? <Button variant="primary" size="lg" icon="play" block title={tr('training.bar.start', { name: w.name })} onPress={onStart} /> : undefined}>
+      <SheetScreen
+        footer={onStart ? <Button variant="primary" size="lg" icon="play" block title={tr('training.list.start')} onPress={onStart} />
+          : nextOpen ? <Button variant="primary" size="lg" icon="play" block title={tr('training.list.continueWith', { name: nextOpen.step.exercise.name })} onPress={() => openFocus(nextOpen.pid)} />
+          : undefined}>
+        {/* Kopf: Workout, Schwerpunkt, Umfang; „Heute anpassen“ rechts (betrifft nur Leiter-Übungen) */}
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text variant="display" accessibilityRole="header">{w.name}</Text>
+            <Text variant="muted">{L.workoutFocus(t.ix, w)}</Text>
+            <Text variant="small" style={{ fontFamily: font.bodySemi, color: color.text }}>{meta}</Text>
+          </View>
+          {slots.length > 0 && <Button size="sm" icon="adjust" title={tr('training.plan.adjust')} onPress={() => setMode('edit')} />}
+        </View>
         {done > 0 && <ProgressBar done={done} total={planned} label={tr('training.plan.progress')} />}
-        {editing ? <Adjust onAdd={() => setMode('add')} onSave={() => setMode('save')} />
-          : <Overview focus={focus} onOpen={openFocus} onAdjust={() => setMode('edit')} />}
+        <Overview focus={focus} onOpen={openFocus} />
       </SheetScreen>
     </>
   )
 }
 
-/** Übersicht: Warm-up, Übungen, Heute anpassen, Cool-down, Notiz */
-function Overview({ focus, onOpen, onAdjust }: { focus: string | undefined; onOpen: (pid: string) => void; onAdjust: () => void }) {
+/** Übersicht: Notiz vom letzten Mal, Warm-up, Übungen in Blöcken (Skill zuerst), Runden, Cool-down, Notiz */
+function Overview({ focus, onOpen }: { focus: string | undefined; onOpen: (pid: string) => void }) {
   const { t, slots } = useApp()
   const w = t.ix.workouts.get(t.workout)!
   const today = t.todaySession
   const adjusted = L.isAdjusted(today)
   const adjustNote = adjusted ? tr('training.plan.adjusted', { list: [today?.added?.length ? tr('training.plan.addedN', { n: today.added.length }) : '', today?.removed?.length ? tr('training.plan.removedN', { n: today.removed.length }) : ''].filter(Boolean).join(', ') }) : undefined
   const cool = w.cooldown.some(i => i.cardio) ? tr('training.plan.cardioCooldown') : tr('training.plan.cooldown')
+  const lastNote = L.lastWorkoutNote(t.sessions, t.workout, t.today)
+  const started = !!t.active || slots.some(s => s.sets.length > 0)
+  const warmDone = (today?.routineDone ?? []).filter(id => w.warmup.some(i => i.id === id)).length
+  const groups = L.slotGroups(t.ix, slots)
   return (
     <Animated.View entering={FadeIn.duration(160)} style={{ gap: space.md }}>
-      <Routine title={tr('training.plan.warmup')} items={w.warmup} />
-      <View style={{ gap: 8 }}>
-        {slots.map(s => {
-          const next = s.pid === focus && s.state === 'open'
-          const trailing = s.state === 'done' ? s.sets.map(x => x.value).join(' · ')
-            : s.state === 'skipped' ? tr('training.plan.skipped') : s.state === 'paused' ? (s.blockedBy ?? tr('training.plan.paused'))
-            : s.sets.length ? `${s.sets.length}/${s.planned}` : s.step.target.label
-          const lines = [
-            ...(s.state === 'open' && s.last ? [{ text: tr('training.plan.last', { sets: s.last.sets.map(x => x.value).join(' · ') }) }] : []),
-            ...(s.ready ? [{ text: tr('training.plan.ready'), accent: true }] : []),
-          ]
-          return (
-            <ExerciseRow key={s.pid} exercise={s.step.exercise} title={s.step.exercise.name} lines={lines} trailing={trailing}
-              eyebrow={next ? tr('training.plan.next') : s.substituteFor ? tr('training.plan.substitute', { name: s.substituteFor }) : s.added ? tr('training.plan.onlyTodayLabel') : undefined}
-              mark={s.state === 'open' ? null : s.state} highlight={next} dim={s.state === 'skipped' || s.state === 'paused'}
-              label={[next ? tr('training.plan.next') : null, s.step.exercise.name, ...lines.map(l => l.text), s.state === 'done' ? tr('training.plan.stateDone') : null, trailing].filter(Boolean).join(', ')}
-              onPress={() => onOpen(s.pid)} />
-          )
-        })}
-      </View>
+      {lastNote && (
+        <View style={{ flexDirection: 'row', gap: 10 }} accessible>
+          <Icon name="note" size={15} color={color.muted} />
+          <Text variant="small" style={{ flex: 1 }}>
+            <Text variant="small" style={{ fontFamily: font.bodySemi, color: color.text }}>{tr('training.list.lastNote')} </Text>{lastNote.note}
+          </Text>
+        </View>
+      )}
+      {adjustNote && <Text variant="small">{adjustNote}</Text>}
+      {w.warmup.length > 0 && <Routine title={tr('training.plan.warmup')} items={w.warmup} next={!started && warmDone < w.warmup.length} />}
+      {groups.map(g => (
+        <View key={g.id} style={{ gap: 8 }}>
+          <SectionTitle title={g.label} />
+          {g.items.map(({ slot, n }) => <PlanRow key={slot.pid} slot={slot} n={n} next={slot.pid === focus && slot.state === 'open' && started} onPress={() => onOpen(slot.pid)} />)}
+        </View>
+      ))}
       {L.circuitsOf(w).length > 0 && (
         <View style={{ gap: 8 }}>
           <SectionTitle title={tr('circuit.section')} />
           {L.circuitsOf(w).map(c => <CircuitCard key={c.id} id={c.id} />)}
         </View>
       )}
-      {/* Tagesanpassung betrifft die Leiter-Übungen – bei reinen Runden-Workouts gibt es nichts anzupassen */}
-      {slots.length > 0 && <Button variant="ghost" icon="adjust" block title={tr('training.plan.adjust')} onPress={onAdjust} />}
-      {adjustNote && <Text variant="small" style={{ textAlign: 'center' }}>{adjustNote}</Text>}
-      <Routine title={cool} items={w.cooldown} />
-      <SessionNote key={`${t.today}-${t.workout}`} />
+      {w.cooldown.length > 0 && <Routine title={cool} items={w.cooldown} />}
+      {/* Notiz zur Einheit erst, wenn es eine Einheit gibt (im Training) */}
+      {today && <SessionNote key={`${t.today}-${t.workout}`} />}
     </Animated.View>
   )
 }
 
+/** Zeile im Übungsplan: Nummer, Standbild, Name, Stufe („Noch 1× bis Stufe 3“ in Volt), letztes Mal;
+    rechts groß das Ziel („3 × 4–6 Wdh.“), erledigt mit den Werten von heute als Zeile */
+function PlanRow({ slot: s, n, next, onPress }: { slot: L.SlotView; n: number; next: boolean; onPress: () => void }) {
+  const { t } = useApp()
+  const ex = s.step.exercise
+  const status = L.stageStatus(t.sessions, s.step)
+  const dim = s.state === 'skipped' || s.state === 'paused'
+  const mark = s.state === 'done' ? 'check' : s.state === 'skipped' ? 'minus' : s.state === 'paused' ? 'pause' : null
+  const stageLine = s.ready ? { text: tr('training.plan.ready'), accent: true }
+    : status.oneMore && status.detail ? { text: status.detail, accent: true }
+    : s.step.total > 1 ? { text: status.label, accent: false } : null
+  const lines = [
+    ...(s.substituteFor ? [{ text: tr('training.plan.substitute', { name: s.substituteFor }), accent: false }] : []),
+    ...(s.added ? [{ text: tr('training.plan.onlyTodayLabel'), accent: false }] : []),
+    ...(stageLine && !dim ? [stageLine] : []),
+    ...(s.state === 'skipped' ? [{ text: tr('training.plan.skipped'), accent: false }]
+      : s.state === 'paused' ? [{ text: s.blockedBy ?? tr('training.plan.paused'), accent: false }]
+      : s.state === 'done' ? [{ text: L.fmtSetValues(s.sets, ex), accent: false }]
+      : s.sets.length ? [{ text: `${s.sets.length}/${s.planned} · ${L.fmtSetValues(s.sets, ex)}`, accent: false }]
+      : s.last ? [{ text: tr('training.plan.last', { sets: L.fmtSetValues(s.last.sets, ex) }), accent: false }] : []),
+  ]
+  const parts = L.targetParts(s.step.target, ex, s.planned)
+  return (
+    <Pressable onPress={() => { platform().signals.haptic('tap'); onPress() }} accessibilityRole="button"
+      accessibilityLabel={[next ? tr('training.plan.next') : null, `${n}. ${ex.name}`, ...lines.map(l => l.text), s.state === 'done' ? tr('training.plan.stateDone') : parts.full].filter(Boolean).join(', ')}
+      style={({ pressed }) => ({
+        flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 76, paddingVertical: 10, paddingLeft: 8, paddingRight: 12,
+        borderRadius: radius.xl, borderCurve: 'continuous', borderWidth: 1,
+        borderColor: next ? color.accentLine : 'transparent',
+        backgroundColor: pressed ? 'rgba(255,255,255,0.08)' : next ? color.accentDim : color.card,
+      })}>
+      <Text style={{ width: 18, textAlign: 'center', fontFamily: font.display, fontSize: 15, color: color.muted }}>{n}</Text>
+      <View style={{ width: 56, height: 56 }}>
+        <ExerciseStill exercise={ex} style={{ width: 56, height: 56, borderRadius: 12, opacity: dim ? 0.4 : 1 }} />
+        {mark && (
+          <View style={{ position: 'absolute', right: -4, bottom: -4, width: 22, height: 22, borderRadius: 11, backgroundColor: s.state === 'done' ? color.done : color.card2, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: color.bg }}>
+            <Icon name={mark} size={10} color={s.state === 'done' ? color.onDone : color.muted} weight="bold" />
+          </View>
+        )}
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        {next ? <Text variant="eyebrow" style={{ fontSize: 11, lineHeight: 14, color: color.text }}>{tr('training.plan.next')}</Text> : null}
+        <Text variant="label" numberOfLines={2} style={{ color: dim ? color.muted : color.text }}>{ex.name}</Text>
+        {lines.map(l => <Text key={l.text} variant="small" numberOfLines={1} style={l.accent ? { color: color.accent, fontFamily: font.bodySemi } : undefined}>{l.text}</Text>)}
+      </View>
+      {!dim && s.state !== 'done' ? <TargetFigure parts={parts} /> : null}
+      <Icon name="right" size={12} color={color.muted} />
+    </Pressable>
+  )
+}
+
 /** Warm-up/Cool-down: Haken in der Einheit; der Cardio-Punkt öffnet das Cardio-Sheet und gilt als
-    erledigt, sobald heute Cardio eingetragen ist */
-function Routine({ title, items }: { title: string; items: RoutineItem[] }) {
+    erledigt, sobald heute Cardio eingetragen ist. Vor dem Start ist das Warm-up „Als Nächstes“. */
+function Routine({ title, items, next }: { title: string; items: RoutineItem[]; next?: boolean }) {
   const { t } = useApp()
   const doneIds = t.todaySession?.routineDone ?? []
   const todays = L.cardioOnly(t.activities).filter(a => a.date === t.today)
   const isDone = (it: RoutineItem) => (it.cardio ? todays.length > 0 : doneIds.includes(it.id))
   return (
-    <ChecklistGroup title={title}
+    <ChecklistGroup title={title} sub={tn('training.plan.exercises', items.length)} showCount={!!t.active} next={next}
       items={items.map(it => ({
         id: it.id, title: it.name, on: isDone(it),
         sub: it.cardio && todays.length ? todays.map(a => [L.activityTitle(a), L.fmtActivity(a)].filter(Boolean).join(' · ')).join(', ') : it.detail,

@@ -1432,3 +1432,175 @@ export function searchLadders(ix: Index, user: UserState, query: string): { pid:
   return out.sort((a, b) => a.score - b.score || a.exercise.name.localeCompare(b.exercise.name)).slice(0, 30)
     .map(({ score: _s, ...r }) => r)
 }
+
+/* ── Training-Screens: Ziel, Pause, Übungsliste, Zusammenfassung, Tauschen, Verletzung ─────────── */
+
+/** Ziel einer Stufe in Teilen für die Anzeige: „3 × 4–6“ groß, „Wdh.“/„s“ als Einheit, „je Seite“
+    darunter; `perSet` = Ziel je Satz („4–6 Wdh.“). `sets` = heute geplante Satzzahl (Abweichung vom Ziel). */
+export interface TargetParts { sets: number; range: string; unit: string; perSide: boolean; main: string; perSet: string; full: string }
+export function targetParts(target: Target, ex: Pick<Exercise, 'unit' | 'perSide'>, sets = target.sets): TargetParts {
+  const perSide = ex.perSide || /\/\s*Seite/i.test(target.label)
+  const body = target.label.replace(/\s*\/\s*Seite/i, '').trim()
+  const at = body.indexOf('×')
+  const rest = (at >= 0 ? body.slice(at + 1) : body).trim().replace(/\s+s$/, '')
+  const range = rest || (target.min != null ? (target.max != null && target.max !== target.min ? `${target.min}–${target.max}` : String(target.min)) : 'max')
+  const unit = ex.unit === 'seconds' ? 's' : t('training.unitReps')
+  const main = `${sets} × ${range}`
+  return { sets, range, unit, perSide, main, perSet: `${range} ${unit}`, full: `${main} ${unit}${perSide ? ` ${t('training.perSide')}` : ''}` }
+}
+
+/** Werte mehrerer Sätze mit Einheit einmal am Ende: „5 · 6 · 5 Wdh.“, „55 · 50 · 50 s“; mit Zusatzgewicht je Satz („8 +10 kg · 8 +10 kg“) */
+export function fmtSetValues(sets: SetLog[], ex: Pick<Exercise, 'unit'>): string {
+  if (!sets.length) return ''
+  if (sets.some(x => x.weightKg)) return sets.map(x => `${x.value}${ex.unit === 'seconds' ? ' s' : ''}${x.weightKg ? ` +${fmtNum(x.weightKg)} kg` : ''}`).join(' · ')
+  return `${sets.map(x => x.value).join(' · ')} ${ex.unit === 'seconds' ? 's' : t('training.unitReps')}`
+}
+
+/** Ein Satz mit Einheit: „6 Wdh.“, „45 s“, „8 Wdh. +10 kg“ */
+export const fmtSetAmount = (x: Pick<SetLog, 'value' | 'weightKg'>, ex: Pick<Exercise, 'unit'>) =>
+  `${fmtAmount(x.value, ex.unit === 'seconds' ? 'seconds' : 'reps')}${x.weightKg ? ` +${fmtNum(x.weightKg)} kg` : ''}`
+
+/** Wie weit ein Wert das Ziel erreicht: 'top' = Schwelle für die nächste Stufe bzw. obere Grenze, 'in' = im Ziel, 'below' = darunter */
+export function setReach(value: number, target: Target): 'top' | 'in' | 'below' | null {
+  const top = target.unlockAt ?? target.max
+  if (top != null && value >= top) return 'top'
+  if (target.min != null) return value >= target.min ? 'in' : 'below'
+  return null
+}
+
+/** Abstand in Worten: „heute“, „gestern“, „vor 5 Tagen“, „vor 2 Wochen“, „vor 3 Monaten“ */
+export function fmtAgo(date: string, today: string): string {
+  const days = Math.round((new Date(`${today}T12:00`).getTime() - new Date(`${date}T12:00`).getTime()) / 86_400_000)
+  if (days <= 0) return t('training.ago.today')
+  if (days === 1) return t('training.ago.yesterday')
+  if (days < 14) return t('training.ago.days', { n: days })
+  if (days < 60) return t('training.ago.weeks', { n: Math.floor(days / 7) })
+  return t('training.ago.months', { n: Math.round(days / 30) })
+}
+
+/** Notiz der letzten Einheit dieses Workouts vor `before` – gehört in der Übungsliste nach oben */
+export function lastWorkoutNote(sessions: Session[], workout: WorkoutId, before: string): { date: string; note: string } | null {
+  const s = sessions.filter(x => !x.deleted && x.workout === workout && x.date < before && isTrained(x))
+    .sort((a, b) => (a.date < b.date ? 1 : -1))[0]
+  return s?.note ? { date: s.date, note: s.note } : null
+}
+
+/** Nächster Plantag nach `date` (bis eine Woche voraus) mit seinem Workout */
+export function nextPlanned(ix: Index, date: string): { date: string; workout: Workout } | null {
+  for (let i = 1; i <= 7; i++) {
+    const d = addDays(date, i)
+    const w = ix.workouts.get(ix.catalog.weekplan[weekdayOf(d)] ?? '')
+    if (w && !w.archived) return { date: d, workout: w }
+  }
+  return null
+}
+
+/** Zeilen für „Workout tauschen“: Schwerpunkt, Übungszahl, Dauer, letzte Einheit, nächster Plantag
+    und das Label „Heute geplant“ bzw. „Längste Pause“ (freier Tag: Empfehlung nach Pause) */
+export interface SwapOption { workout: Workout; focus: string; exercises: number; minutes: number | null; last: string | null; planned: string | null; tag: 'today' | 'longest' | null }
+export function swapOptions(ix: Index, sessions: Session[], today: string): SwapOption[] {
+  const todays = ix.catalog.weekplan[weekdayOf(today)]
+  const recommended = recommendWorkout(ix, sessions, today)
+  return workoutsInWeekOrder(ix).map(w => {
+    const last = sessions.filter(s => !s.deleted && s.workout === w.id && s.date <= today && isTrained(s)).reduce<string | null>((m, s) => (!m || s.date > m ? s.date : m), null)
+    let planned: string | null = null
+    for (let i = 1; i <= 7 && !planned; i++) { const d = addDays(today, i); if (ix.catalog.weekplan[weekdayOf(d)] === w.id) planned = d }
+    return {
+      workout: w, focus: workoutFocus(ix, w),
+      exercises: w.slots.filter(sl => ix.progressions.has(sl.progression)).length,
+      minutes: estimateMinutes(sessions, w.id), last, planned,
+      tag: todays === w.id ? 'today' : !todays && w.id === recommended ? 'longest' : null,
+    }
+  })
+}
+
+/** Verletzung: Bereiche nach Körperregion (nicht nach Gelenk/Muskel – das verlangte eine Diagnose) */
+export const AREA_GROUPS: { id: 'arms' | 'trunk' | 'legs'; areas: BodyArea[] }[] = [
+  { id: 'arms', areas: ['shoulder', 'arms', 'elbow', 'wrist'] },
+  { id: 'trunk', areas: ['chest', 'upperBack', 'abs', 'back'] },
+  { id: 'legs', areas: ['hip', 'thigh', 'knee', 'calf', 'ankle'] },
+]
+
+/** Live-Vorschau einer Phase: wie viele Übungen des Plans (aktuelle Stufen, ohne Doppelte) ruhen würden */
+export function phaseImpact(ix: Index, user: UserState, meta: Record<ExerciseId, ExerciseMeta>, phase: Phase): { resting: number; total: number } {
+  const seen = new Set<ExerciseId>()
+  for (const w of ix.workouts.values()) {
+    if (w.archived) continue
+    for (const sl of w.slots) if (ix.progressions.has(sl.progression)) seen.add(slotStep(ix, user, sl).exercise.id)
+  }
+  const resting = [...seen].filter(id => !!phaseBlock([phase], meta[id], id)).length
+  return { resting, total: seen.size }
+}
+
+/** Übungen des Tages in Blöcken: Skill zuerst, dann nach Körperregion der Leiter in Trainingsreihenfolge;
+    `n` zählt über alle Blöcke (1 … N) */
+export function slotGroups(ix: Index, slots: SlotView[]): { id: string; label: string; items: { slot: SlotView; n: number }[] }[] {
+  const groups: { id: string; label: string; items: { slot: SlotView; n: number }[] }[] = []
+  const keyOf = (s: SlotView) => (s.block === 'skill' ? 'skill' : ix.progressions.get(s.pid)?.region ?? 'other')
+  const ordered = [...slots.filter(s => s.block === 'skill'), ...slots.filter(s => s.block !== 'skill')]
+  for (const slot of ordered) {
+    const id = keyOf(slot)
+    let g = groups.find(x => x.id === id)
+    if (!g) { g = { id, label: id === 'skill' ? BLOCK_LABEL.skill : regionLabel(id as Region | 'other'), items: [] }; groups.push(g) }
+    g.items.push({ slot, n: 0 })
+  }
+  // Nummern in Anzeige-Reihenfolge (Block für Block)
+  let n = 0
+  for (const g of groups) for (const it of g.items) it.n = ++n
+  return groups
+}
+
+/** Bewegung auf den Stufen durch eine Einheit: Stand vorher/nachher je trainierter Leiter, nur wo sich
+    etwas getan hat; neu freigeschaltete Stufen zuerst */
+export interface StageMove { pid: ProgressionId; step: Step; before: StageStatus; after: StageStatus; unlocked: boolean }
+export function sessionStages(ix: Index, sessions: Session[], s: Session): StageMove[] {
+  const upTo = sessions.filter(x => !x.deleted && x.date <= s.date)
+  const before = upTo.filter(x => x.id !== s.id)
+  if (!upTo.some(x => x.id === s.id)) upTo.push(s)
+  const moves: StageMove[] = []
+  const seen = new Set<ExerciseId>()
+  for (const set of s.sets) {
+    if (seen.has(set.exercise)) continue
+    seen.add(set.exercise)
+    const own = ix.progressions.get(set.progression)
+    const p = own?.steps.some(x => x.exercise === set.exercise) ? own : [...ix.progressions.values()].find(x => x.steps.some(y => y.exercise === set.exercise))
+    if (!p) continue
+    const step = currentStep(ix, { current: { [p.id]: set.exercise }, paused: [] }, p.id)
+    if (!step.next) continue
+    const a = stageStatus(before, step), b = stageStatus(upTo, step)
+    if (b.done > a.done || (b.ready && !a.ready)) moves.push({ pid: p.id, step, before: a, after: b, unlocked: b.ready && !a.ready })
+  }
+  return moves.sort((x, y) => Number(y.unlocked) - Number(x.unlocked) || Number(y.after.oneMore) - Number(x.after.oneMore))
+}
+
+/** Haltezeit einer Einheit (Sekunden-Übungen) und Differenz zur letzten Einheit desselben Workouts */
+export function holdTotals(ix: Index, sessions: Session[], s: Session): { sec: number; delta: number | null } {
+  const held = (x: Session) => x.sets.reduce((n, y) => n + (ix.exercises.get(y.exercise)?.unit === 'seconds' ? y.value : 0), 0)
+  const prev = sessions.filter(x => !x.deleted && x.id !== s.id && x.workout === s.workout && x.date < s.date && x.sets.length)
+    .sort((a, b) => (a.date < b.date ? 1 : -1))[0]
+  return { sec: held(s), delta: prev ? held(s) - held(prev) : null }
+}
+
+/** Technik-Texte für die Nachschlage-Seite: Fehler als Liste (im Katalog mit „ · “ getrennt),
+    „Leichter: … Schwerer: …“ in zwei Teile; ohne dieses Schema bleibt `scaling` als Ganzes */
+export function techniqueParts(tq: Pick<Exercise['technique'], 'faults' | 'scaling'>) {
+  const faults = (tq.faults ?? '').split(/\s+·\s+/).map(x => x.trim()).filter(Boolean)
+  const text = tq.scaling?.trim() ?? ''
+  const easier = /(?:Leichter|Easier):\s*([^]*?)(?=\s*(?:Schwerer|Harder):|$)/i.exec(text)?.[1]?.trim() || null
+  const harder = /(?:Schwerer|Harder):\s*([^]*)$/i.exec(text)?.[1]?.trim() || null
+  return { faults, easier, harder, scaling: !easier && !harder && text ? text : null }
+}
+
+/** Fazit der Zusammenfassung: gesteigerte Übungen (Top 3 nach relativem Zuwachs), der Rest, Titel und Satz.
+    „Stark.“ nur, wenn es etwas zu loben gibt – sonst ehrlich „Erledigt.“ */
+export function summaryVerdict(sum: SessionSummary, stages: StageMove[] = []) {
+  const up = sum.compare.filter(c => c.now > c.before)
+    .sort((a, b) => (b.now - b.before) / Math.max(1, b.before) - (a.now - a.before) / Math.max(1, a.before))
+  const rest = sum.compare.filter(c => c.now <= c.before)
+  const parts = [
+    ...(sum.records.length ? [tn('training.sum.recordsN', sum.records.length)] : []),
+    ...(sum.compare.length ? [t('training.sum.improvedOf', { n: up.length, total: sum.compare.length })] : []),
+  ]
+  const strong = sum.records.length > 0 || stages.some(x => x.unlocked) || (up.length > 0 && up.length * 2 >= sum.compare.length)
+  return { strong, up, top: up.slice(0, 3), others: [...up.slice(3), ...rest], line: parts.length ? `${parts.join(', ')}.` : null }
+}

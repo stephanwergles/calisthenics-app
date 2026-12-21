@@ -849,3 +849,87 @@ test('Formate: Dauer ohne Sekunden, Zahl mit Einheit, Datum als Eyebrow und Spal
   assert.deepEqual(L.REP_RANGES.map(r => r.title), ['0', '1–3', '4–7', '8–12', '13+'])
   assert.deepEqual([0, 3, 4, 12, 30].map(L.repRangeOf), ['0', '1-3', '4-7', '8-12', '13+'])
 })
+
+/* ── Training-Screens (Umbau nach den Entwürfen) ── */
+
+test('Ziel in Teilen: „3 × 4–6“, Einheit, je Seite, Ziel je Satz', () => {
+  const reps = { unit: 'reps' as const, perSide: false }
+  const p = L.targetParts({ label: '4 × 4–6 / Seite', sets: 4, min: 4, max: 6, restSec: 120, unlockAt: 6 }, reps, 3)
+  assert.deepEqual([p.main, p.unit, p.perSide, p.perSet, p.full], ['3 × 4–6', 'Wdh.', true, '4–6 Wdh.', '3 × 4–6 Wdh. je Seite'])
+  const s = L.targetParts({ label: '3 × 8–15 s', sets: 3, min: 8, max: 15, restSec: 90, unlockAt: 15 }, { unit: 'seconds', perSide: false })
+  assert.deepEqual([s.main, s.perSet, s.perSide], ['3 × 8–15', '8–15 s', false])
+  assert.equal(L.fmtSetValues([1, 2, 3].map(i => ({ exercise: 'x', progression: 'x', set: i, value: 50 + i })), { unit: 'seconds' }), '51 · 52 · 53 s')
+  assert.equal(L.fmtSetValues([{ exercise: 'x', progression: 'x', set: 1, value: 8, weightKg: 10 }], { unit: 'reps' }), '8 +10 kg')
+  const t = { label: '3 × 4–6', sets: 3, min: 4, max: 6, restSec: 120, unlockAt: 6 }
+  assert.deepEqual([3, 4, 6, 7].map(v => L.setReach(v, t)), ['below', 'in', 'top', 'top'])
+})
+
+test('Abstand in Worten und nächster Plantag', () => {
+  assert.deepEqual(['2026-12-21', '2026-12-20', '2026-12-16', '2026-12-07', '2026-10-01'].map(d => L.fmtAgo(d, '2026-12-21')),
+    ['heute', 'gestern', 'vor 5 Tagen', 'vor 2 Wochen', 'vor 3 Monaten'])
+  const n = L.nextPlanned(ix, '2026-12-21')!   // Mo → Mi push
+  assert.deepEqual([n.date, n.workout.id], ['2026-12-23', 'push'])
+})
+
+test('Workout tauschen: Label, Plantag, letzte Einheit, Übungszahl', () => {
+  const hist = [sess('2026-12-20', 'pull', [['pull-up', [5]]]), sess('2026-12-07', 'legs', [['pistol-squat-assisted', [5]]])]
+  const opts = L.swapOptions(ix, hist, '2026-12-21')   // Montag: legs geplant
+  const by = (id: string) => opts.find(o => o.workout.id === id)!
+  assert.equal(by('legs').tag, 'today')
+  assert.equal(by('push').planned, '2026-12-23')
+  assert.equal(by('pull').last, '2026-12-20')
+  assert.equal(by('push').last, null)
+  assert.ok(by('legs').exercises > 0)
+  const free = L.swapOptions(ix, hist, '2026-12-22')   // Dienstag frei → längste Pause
+  assert.equal(free.find(o => o.tag === 'longest')?.workout.id, 'push')
+  assert.ok(!free.some(o => o.tag === 'today'))
+})
+
+test('Verletzung: Bereiche nach Körperregion, Live-Vorschau der ruhenden Übungen', () => {
+  assert.equal(L.AREA_GROUPS.flatMap(g => g.areas).length, 13, 'alle Gelenke und Muskelbereiche genau einmal')
+  const meta = JSON.parse(readFileSync(new URL('../src/seed/exercise-meta.json', import.meta.url), 'utf8')).exercises
+  const knee = L.phaseImpact(ix, state, meta, L.newPhase('injury', '2026-12-21', 14, { tendons: ['knee'] }))
+  const none = L.phaseImpact(ix, state, meta, L.newPhase('injury', '2026-12-21', 14, { tendons: [] }))
+  assert.ok(knee.total > 10 && knee.resting > 0 && knee.resting < knee.total)
+  assert.equal(none.resting, 0)
+  assert.equal(none.total, knee.total)
+})
+
+test('Übungsliste in Blöcken: Skill zuerst, durchnummeriert', () => {
+  const slots = L.workoutSlots(ix, 'legs', state, undefined, [], '2026-12-21')
+  const groups = L.slotGroups(ix, slots)
+  assert.equal(groups[0].id, 'skill')
+  assert.deepEqual(groups.flatMap(g => g.items.map(x => x.n)), slots.map((_, i) => i + 1))
+  assert.equal(new Set(groups.map(g => g.id)).size, groups.length)
+})
+
+test('Zusammenfassung: Stufen-Bewegung, Haltezeit, Fazit', () => {
+  const cb = (d: string, v: number[], w = 'pull') => ({ ...sess(d, w, [['chest-to-bar-pull-up', v]]), sets: v.map((value, i) => ({ exercise: 'chest-to-bar-pull-up', progression: 'muscle-up-pull', set: i + 1, value })) })
+  const a = cb('2026-12-13', [5, 5, 5, 5, 5]), b = cb('2026-12-20', [6, 5, 5, 5, 5])
+  const moves = L.sessionStages(ix, [a, b], b)
+  assert.equal(moves.length, 1)
+  assert.ok(moves[0].unlocked && moves[0].after.ready && moves[0].step.next?.id === 'muscle-up')
+  assert.equal(L.sessionStages(ix, [cb('2026-12-13', [3, 3, 3, 3, 3]), cb('2026-12-20', [3, 3, 3, 3, 3])], cb('2026-12-20', [3, 3, 3, 3, 3])).length, 0, 'nichts bewegt')
+  const h1 = sess('2026-12-13', 'pull', [['dead-hang', [40, 40]]]), h2 = sess('2026-12-20', 'pull', [['dead-hang', [50, 40]], ['pull-up', [5]]])
+  assert.deepEqual(L.holdTotals(ix, [h1, h2], h2), { sec: 90, delta: 10 })
+  const sum = L.sessionSummary(ix, [a, b], b)
+  const v = L.summaryVerdict(sum, moves)
+  assert.ok(v.strong)
+  assert.equal(v.line, '1 neuer Bestwert, 1 von 1 Übungen gesteigert.')
+  const flat = L.summaryVerdict(L.sessionSummary(ix, [cb('2026-12-13', [5, 5]), cb('2026-12-20', [4, 5])], cb('2026-12-20', [4, 5])))
+  assert.ok(!flat.strong)
+  assert.equal(flat.others.length, 1)
+})
+
+test('Notiz der letzten Einheit eines Workouts', () => {
+  const s1 = { ...sess('2026-12-14', 'legs', [['pistol-squat-assisted', [5]]]), note: 'Knie links gezwickt' }
+  assert.deepEqual(L.lastWorkoutNote([s1], 'legs', '2026-12-21'), { date: '2026-12-14', note: 'Knie links gezwickt' })
+  assert.equal(L.lastWorkoutNote([s1], 'push', '2026-12-21'), null)
+})
+
+test('Technik-Texte: Fehler als Liste, leichter/schwerer getrennt', () => {
+  const p = L.techniqueParts({ faults: 'Hohlkreuz · Schultern hoch', scaling: 'Leichter: Tuck Front Lever. Schwerer: ein Bein strecken.' })
+  assert.deepEqual(p, { faults: ['Hohlkreuz', 'Schultern hoch'], easier: 'Tuck Front Lever.', harder: 'ein Bein strecken.', scaling: null })
+  assert.equal(L.techniqueParts({ faults: '', scaling: 'Mit Band.' }).scaling, 'Mit Band.')
+  assert.deepEqual(L.techniqueParts({ faults: 'Eins', scaling: '' }), { faults: ['Eins'], easier: null, harder: null, scaling: null })
+})
