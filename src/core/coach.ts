@@ -109,7 +109,7 @@ export function coachBrief(c: CoachUser, r: CoachRules) {
     uebung: s.name, einheit: s.unit === 'seconds' ? 'Sekunden' : 'Wdh.', ...(s.perSide ? { proSeite: true } : {}), ...(s.weighted ? { zusatzgewicht: true } : {}),
     ziel: s.target.label, pauseSek: s.target.restSec, freischaltenAb: s.target.unlockAt, muster: s.pattern, schwierigkeit: s.difficulty,
     sehnen: Object.fromEntries(Object.entries(s.stress).filter(([, v]) => v)),
-    ...(s.best != null ? { besterSatzOhneGewicht: s.best, hoechstesGewichtKg: s.bestKg ?? 0 } : {}),
+    ...(s.best != null ? { besterSatzUmgerechnet: s.best, hoechstesGewichtKg: s.bestKg ?? 0 } : {}),
   })
   return {
     heute: `${today} (${L.weekdayOf(today)})`,
@@ -132,7 +132,7 @@ export function coachBrief(c: CoachUser, r: CoachRules) {
       datum: s.date, workout: ix.workouts.get(s.workout)?.name ?? s.workout, ...(s.durationSec ? { minuten: Math.round(s.durationSec / 60) } : {}), ...(s.note ? { notiz: s.note } : {}),
       uebungen: L.sessionExercises(ix, s).map(({ exercise, sets }) => ({
         name: exercise.name, saetze: sets.map(setText).join(', '),
-        ...(sets.some(x => x.weightKg) ? { summeOhneGewicht: L.setsScore(sets, exercise.unit, L.baseLoad(ix, user, exercise.id)) } : {}),
+        ...(sets.some(x => x.weightKg) ? { leistungUmgerechnet: `wie ${L.setsScore(sets, exercise.unit, L.baseLoad(ix, user, exercise.id))} ${exercise.unit === 'seconds' ? 'Sekunden' : 'Wdh.'} ohne Zusatzgewicht (alle Sätze zusammen)` } : {}),
         ...(sets.some(x => x.note) ? { notizen: L.notesOf(sets).map(n => `Satz ${n.set}: ${n.note}`) } : {}),
       })),
       ...(s.skipped.length ? { ausgelassen: s.skipped.map(id => ix.exercises.get(id)?.name ?? id) } : {}),

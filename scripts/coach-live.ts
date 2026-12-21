@@ -12,16 +12,20 @@ const json = (f: string) => JSON.parse(readFileSync(new URL(`../src/seed/${f}`, 
 const meta = json('exercise-meta.json').exercises, skills: Skill[] = json('skills.json').skills
 const ix = L.indexCatalog({ ...json('catalog.json'), meta })
 const today = L.localDate()
-const sets = (progression: string, values: number[], o: Partial<SetLog> = {}): SetLog[] =>
-  values.map((value, i) => ({ exercise: ix.progressions.get(progression)!.steps[0].exercise, progression, set: i + 1, value, ...(i ? { ...o, note: undefined } : o) }))
+const sets = (progression: string, exercise: string, values: number[], o: Partial<SetLog> = {}): SetLog[] =>
+  values.map((value, i) => ({ exercise, progression, set: i + 1, value, ...(i ? { ...o, note: undefined } : o) }))
 const session = (ago: number, workout: string, s: SetLog[], note?: string): Session => ({ ...L.emptySession(L.addDays(today, -ago), workout), sets: s, updatedAt: Date.now() - ago * 864e5, ...(note ? { note } : {}) })
 const profile = (o: object) => ({ goals: ['muscle-up', 'l-sit'], equipment: Object.keys(L.EQUIPMENT_LABEL), days: ['sun', 'mon', 'wed'], minutes: 90, bodyweightKg: 78, ...o }) as UserState['profile']
 const base = { ix, activities: [], today, meta, skills }
 const people: Record<string, CoachUser> = {
-  voll: { ...base, user: { current: {}, paused: [], profile: profile({}) }, sessions: [
-    session(15, 'pull', sets('pull-up', [8, 8, 7])), session(12, 'push', sets('dip', [12, 12, 10])),
-    session(8, 'pull', sets('pull-up', [9, 9, 8])), session(5, 'push', sets('dip', [10, 9, 8], { weightKg: 5 })),
-    session(1, 'pull', sets('pull-up', [7, 7, 6], { weightKg: 10, note: 'dünneres Band bei der Muscle-up-Transition' }), 'Schulter hat rechts gezwickt'),
+  voll: { ...base, user: { current: { 'pull-up': 'pull-up-weighted', dip: 'dip-weighted', 'l-sit': 'l-sit-floor' }, paused: [], profile: profile({}) }, sessions: [
+    // 8 Wochen Vorlauf: so groß wie eine echte Eingabe
+    ...Array.from({ length: 12 }, (_, i) => session(54 - 3 * i, i % 2 ? 'push' : 'pull', i % 2
+      ? [...sets('dip', 'dip', [10 + (i >> 2), 10, 9]), ...sets('l-sit', 'l-sit-floor', [8 + (i >> 2), 8, 7])]
+      : [...sets('pull-up', 'pull-up', [7 + (i >> 2), 7, 6]), ...sets('muscle-up-transition', 'muscle-up-band', [3, 3, 3])])),
+    session(15, 'pull', sets('pull-up', 'pull-up', [8, 8, 7])), session(12, 'push', sets('dip', 'dip', [12, 12, 10])),
+    session(8, 'pull', sets('pull-up', 'pull-up', [9, 9, 8])), session(5, 'push', sets('dip', 'dip-weighted', [10, 9, 8], { weightKg: 5 })),
+    session(1, 'pull', [...sets('pull-up', 'pull-up-weighted', [7, 7, 6], { weightKg: 10 }), ...sets('muscle-up-transition', 'muscle-up-band', [4, 3, 3], { note: 'dünneres Band als sonst' })], 'Schulter hat rechts gezwickt'),
   ] },
   neu: { ...base, user: { current: {}, paused: [], profile: profile({ goals: [] }) }, sessions: [] },
   wenig: { ...base, user: { current: {}, paused: [], profile: profile({ equipment: ['bar'], minutes: 45, days: ['tue', 'fri'] }) }, sessions: [] },

@@ -42,7 +42,7 @@ const rng = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) >>> 0
 
 test('Coach-Eingabe: Notizen und Gegenwerte drin, nichts zur Identität', () => {
   const u = person(), r = coachRules(u), text = JSON.stringify(coachBrief(u, r))
-  assert.match(text, /dünneres Band/); assert.match(text, /Schulter hat gezwickt/); assert.match(text, /summeOhneGewicht/)
+  assert.match(text, /dünneres Band/); assert.match(text, /Schulter hat gezwickt/); assert.match(text, /leistungUmgerechnet/)
   assert.doesNotMatch(text, /@|email|name@/i)
   const pull = r.options.find(o => o.id === 'pull-up')!
   assert.equal(pull.current.bestKg, 10)

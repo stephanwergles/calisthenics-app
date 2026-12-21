@@ -33,10 +33,12 @@ export function anthropicAsk(log: (msg: string) => void): Ask {
   // der erste Aufruf mit einem neuen Schema dauert länger: die API übersetzt es bis zu 180 s lang
   const client = new Anthropic({ timeout: 200_000, maxRetries: 1 })
   return async ({ system, messages, schema, step }) => {
-    const res = await client.messages.create({
-      model: COACH_MODEL(), max_tokens: 16_000, system, messages,
-      output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
-    })
+    // Nachdenken zählt mit ins Limit: 16 000 reichten bei vielen Einheiten nicht. Gestreamt, damit lange Antworten nicht abreißen.
+    // „low“: im Vergleich (coach:live) gleich brauchbare Pläne in rund zwei Dritteln der Zeit; Regeln und Prüfrunde sichern ab
+    const res = await client.messages.stream({
+      model: COACH_MODEL(), max_tokens: 32_000, system, messages,
+      output_config: { effort: 'low', format: { type: 'json_schema', schema } },
+    }).finalMessage()
     log(`Coach ${step}: ${res.usage.input_tokens} Tokens ein, ${res.usage.output_tokens} aus (${res.model})`)
     if (res.stop_reason !== 'end_turn') throw new CoachModelError(`Antwort nicht verwendbar (${res.stop_reason})`)
     const text = res.content.filter(b => b.type === 'text').at(-1)

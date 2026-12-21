@@ -15,6 +15,9 @@ export type Ask = (o: { system: string; messages: Turn[]; schema: Record<string,
 /** kein Modellfehler: Geräte, Zeit oder Verletzung lassen keinen Plan zu */
 export class CoachPlanError extends Error {}
 
+/** danach keine Überarbeitung mehr: die App wartet höchstens 6 Minuten auf das Ergebnis */
+const REVISE_UNTIL_MS = 200_000
+
 const weight = (issues: CoachIssue[]) => issues.reduce((n, i) => n + (i.hard ? 10 : 1), 0)
 
 async function review(ask: Ask, data: string, p: CoachProposal): Promise<string[]> {
@@ -35,7 +38,7 @@ export async function runCoach(ask: Ask, user: CoachUser, locale: CoachLocale, n
   // die Prüfrunde ist ein Zusatz: fällt sie aus, zählt der geprüfte Vorschlag trotzdem
   const found = await review(ask, data, best).catch(e => { log(`Prüfrunde ausgefallen: ${(e as Error).message}`); return [] as string[] })
   let solved = 0
-  if (issues.length + found.length) {
+  if (issues.length + found.length && now() - at < REVISE_UNTIL_MS) {
     const points = [...issues.map(i => i.text), ...found].map(x => `- ${x}`).join('\n')
     const revised = await ask({ step: 'revise', system, schema, messages: [
       { role: 'user', content: data }, { role: 'assistant', content: JSON.stringify(best) },
