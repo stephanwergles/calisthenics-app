@@ -1,9 +1,8 @@
-/* Onboarding › Einstufung (dieselbe Seite wie im Profil, nach dem Speichern weiter) */
+/* Onboarding › Schritt 3: Kurztest (Bereiche statt genauer Werte; genau testen im Profil) */
 import { router } from 'expo-router'
-import { AssessmentPage } from '@/screens/profile/assessment'
+import { QuickTestPage } from '@/screens/onboarding/quick-test'
 import { OnboardingClose } from '@/screens/onboarding/close'
 
 export default function Screen() {
-  const next = () => router.push('/onboarding/goals')
-  return <><OnboardingClose /><AssessmentPage onDone={next} onSkip={next} /></>
+  return <><OnboardingClose /><QuickTestPage onNext={() => router.push('/onboarding/days')} /></>
 }

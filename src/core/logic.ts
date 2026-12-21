@@ -5,6 +5,7 @@ import type {
   Skill, SkillId, Target, UserState, Weekday, Workout, WorkoutId, Circuit, CircuitId, CircuitResult, GeneratedPlan, GeneratorInput, SplitTemplate, Phase, PhaseKind, Tendon, ExerciseMeta, Template, MuscleArea, BodyArea, Pattern, SlotGoal, CoachReport,
 } from '../domain/model.ts'
 import { assignThemes, restDays, usable } from '../domain/generator.ts'
+import { slotMinutes, WARMUP_MIN } from '../domain/generator.ts'
 import { suggestSkills, suggestSplits, type SkillSuggestion } from '../domain/assessment.ts'
 import { ACTIVITY_KINDS, BODYWEIGHT, MAX_GOALS, MUSCLE_AREAS, NOTE_MAX, REGIONS, TENDONS } from '../domain/model.ts'
 import { intl, t, tn, type Key } from './i18n/index.ts'
@@ -1930,4 +1931,171 @@ export function templateStress(ix: Index, user: UserState, tpl: Pick<Template, '
 export function planReplaces(ix: Index, next: Pick<Plan, 'weekplan'>): { names: string[]; days: Weekday[] } {
   const names = [...new Set(WEEK_ORDER.map(d => ix.workouts.get(ix.catalog.weekplan[d] ?? '')?.name).filter((x): x is string => !!x))]
   return { names, days: WEEK_ORDER.filter(d => next.weekplan[d]) }
+}
+
+/* ── Profil & Onboarding: Ziele, Ausrüstung, Kurztest, Tage, Planwoche ───── */
+
+/** „Beliebter Einstieg“ oben in der Zielwahl (Onboarding) – bekannte Skills, mit denen viele anfangen */
+export const POPULAR_SKILLS: SkillId[] = ['muscle-up', 'handstand', 'l-sit', 'front-lever']
+
+export type SkillLevel = 'beginner' | 'intermediate' | 'advanced'
+/** Schwierigkeit eines Skills unabhängig vom eigenen Stand (Zielwahl, bevor es Stufen gibt): Mittel
+    der Schwierigkeit aller Stufen seiner Ziel-Leitern – Einsteiger < 3,25 ≤ Fortgeschritten < 4,25 ≤ Profi */
+export function skillLevel(ix: Index, skill: Skill, meta: Record<string, ExerciseMeta> = ix.catalog.meta ?? {}): SkillLevel {
+  const d = skill.targets.flatMap(pid => ix.progressions.get(pid)?.steps.map(s => meta[s.exercise]?.difficulty ?? 3) ?? [])
+  const avg = d.length ? d.reduce((a, b) => a + b, 0) / d.length : 3
+  return avg < 3.25 ? 'beginner' : avg < 4.25 ? 'intermediate' : 'advanced'
+}
+/** Geräte, die ein Skill selbst braucht (an der Übung, die ihn zeigt): die genügsamste Alternative,
+    Boden und Wand zählen nicht – leer = ohne Gerät */
+export function skillGear(ix: Index, skill: Skill, meta: Record<string, ExerciseMeta> = ix.catalog.meta ?? {}): Equipment[] {
+  const ex = skillShowcase(ix, skill)
+  const alts = (ex ? meta[ex.id]?.equipment : undefined) ?? []
+  const clean = alts.map(a => a.filter(e => e !== 'floor' && e !== 'wall'))
+  return clean.length ? clean.reduce((a, b) => (b.length < a.length ? b : a)) : []
+}
+
+/** Geräte ohne Boden und Wand (die gelten immer) */
+export type GearId = Exclude<Equipment, 'floor' | 'wall'>
+/** Geräte-Gruppen der Ausrüstung: Grundausstattung zuerst, dann Extras */
+export const GEAR_GROUPS: { id: 'basic' | 'extra'; items: GearId[] }[] = [
+  { id: 'basic', items: ['bar', 'dip-bars', 'rings', 'parallettes', 'box'] },
+  { id: 'extra', items: ['band', 'weight', 'ab-wheel', 'pole'] },
+]
+/** „Typische Geräte anhaken für“ – Zuhause, Park, Studio */
+export const GEAR_PRESETS: Record<'home' | 'park' | 'gym', GearId[]> = {
+  home: ['bar', 'band', 'parallettes'],
+  park: ['bar', 'dip-bars', 'box', 'pole'],
+  gym: ['bar', 'dip-bars', 'rings', 'parallettes', 'box', 'band', 'weight', 'ab-wheel'],
+}
+/** Geräte an- oder abwählen (Reihenfolge wie in GEAR_GROUPS) */
+export function withGear(p: Profile, ids: Equipment[], on: boolean): Profile {
+  const set = new Set(p.equipment)
+  for (const id of ids) { if (on) set.add(id); else set.delete(id) }
+  const order = GEAR_GROUPS.flatMap(g => g.items) as Equipment[]
+  return { ...p, equipment: [...order.filter(e => set.has(e)), ...[...set].filter(e => !order.includes(e))] }
+}
+
+/* Kurztest im Onboarding: Schätzung in Bereichen statt genauer Zahl. Jede Antwort steht für einen
+   Wert, mit dem die vorhandene Einstufung (domain/assessment.ts placement) rechnet – immer die
+   untere Grenze des Bereichs, damit niemand zu hoch einsteigt. Die genaue Einstufung im Profil
+   bleibt mit Zahlen. */
+export type QuickKind = 'reps' | 'seconds' | 'hold' | 'level'
+export interface QuickOption { id: string; title: string; value: number }
+export interface QuickTest { id: string; name: string; kind: QuickKind; options: QuickOption[]; progressions: ProgressionId[] }
+type TestDef = { id: string; name: string; unit: 'reps' | 'seconds' | 'level'; levels?: string[] }
+/** Halteübungen als Varianten (je etwa 10 s): Noch nicht / Knie angezogen / Ein Bein gestreckt /
+    Beide gestreckt → Sekunden in der vollen Variante (L-Sit-Schwellen 5/10 s: Ein Bein → Stufe 2,
+    Beide → Stufe 3) */
+const HOLD_VALUES: Record<string, number[]> = { 'l-sit': [0, 0, 5, 10], hollow: [0, 0, 0, 10] }
+const HOLD_IDS = ['none', 'tuck', 'oneLeg', 'both'] as const
+/** Sekunden-Bereiche (Handstand an der Wand) */
+const SECOND_RANGES: QuickOption[] = [
+  { id: '0', title: '0', value: 0 }, { id: '1-14', title: '1–14', value: 1 }, { id: '15-29', title: '15–29', value: 15 },
+  { id: '30-59', title: '30–59', value: 30 }, { id: '60+', title: '60+', value: 60 },
+]
+/** Antwortmöglichkeiten eines Tests mit dem Wert, für den jede steht (untere Grenze) */
+export function quickOptions(test: TestDef): { kind: QuickKind; options: QuickOption[] } {
+  if (test.unit === 'reps') return { kind: 'reps', options: REP_RANGES.map(r => ({ id: r.id, title: r.title, value: r.min })) }
+  if (test.unit === 'level') return {
+    kind: 'level', options: (test.levels ?? []).map((l, i) => {
+      const key = `onboarding.test.level.${test.id}.${i}` as Key
+      const title = t(key)
+      return { id: String(i), title: title === key ? l.charAt(0).toUpperCase() + l.slice(1) : title, value: i }
+    }),
+  }
+  const hold = HOLD_VALUES[test.id]
+  if (hold) return { kind: 'hold', options: HOLD_IDS.map((id, i) => ({ id, title: t(`onboarding.test.hold.${id}`), value: hold[i] })) }
+  return { kind: 'seconds', options: SECOND_RANGES }
+}
+/** Antwort zu einem gespeicherten Wert (Rückweg im Onboarding): die höchste Option, die er erreicht */
+export function quickAnswerOf(test: QuickTest, value: number | undefined): string | null {
+  if (value == null) return null
+  return [...test.options].reverse().find(o => value >= o.value)?.id ?? null
+}
+/** Tests für den Kurztest: `main` passt zu den Zielen (Ziel-, Hilfs- und Voraussetzungs-Leitern) und
+    zur Ausrüstung, `more` nur zur Ausrüstung („Weitere Übungen“). Ohne Ziele steht alles Machbare oben. */
+export function quickTests(ix: Index, user: UserState, tests: TestDef[], rules: { progression: ProgressionId; test: string }[],
+  skills: Skill[], meta: Record<string, ExerciseMeta> = ix.catalog.meta ?? {}): { main: QuickTest[]; more: QuickTest[] } {
+  const p = profileOf(ix, user)
+  const have = [...new Set([...p.equipment, 'floor', 'wall'])] as Equipment[]
+  const goals = p.goals.map(g => skills.find(s => s.id === g)).filter((s): s is Skill => !!s)
+  const wanted = new Set(goals.flatMap(s => [...s.targets, ...s.support, ...s.prerequisites.map(x => x.progression)]))
+  const all = tests.flatMap((test): { q: QuickTest; fits: boolean; relevant: boolean }[] => {
+    const progressions = rules.filter(r => r.test === test.id).map(r => r.progression).filter(pid => ix.progressions.has(pid))
+    if (!progressions.length) return []
+    // machbar, wenn die erste Stufe der Hauptleiter (erste Regel) mit den Geräten geht – Rudern unterm
+    // Tisch macht den Klimmzug-Test nicht machbar
+    const ex = ix.progressions.get(progressions[0])!.steps[0]?.exercise
+    const fits = !ex || !meta[ex] || usable(meta[ex], have)
+    const key = `onboarding.test.name.${test.id}` as Key
+    const name = t(key) === key ? test.name : t(key)
+    return [{ q: { id: test.id, name, ...quickOptions(test), progressions }, fits, relevant: !goals.length || progressions.some(pid => wanted.has(pid)) }]
+  })
+  return { main: all.filter(x => x.fits && x.relevant).map(x => x.q), more: all.filter(x => x.fits && !x.relevant).map(x => x.q) }
+}
+
+/** Aufzählung im Satz: „Muscle-up, Handstand und L-Sit“ */
+export const joinList = (items: string[]) =>
+  items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${t('onboarding.and')} ${items[items.length - 1]}`
+
+/** Vorauswahl der Trainingstage im Onboarding und Dauer-Pillen */
+export const DEFAULT_DAYS: Weekday[] = ['mon', 'wed', 'fri']
+export const MINUTE_CHOICES = [30, 45, 60, 90] as const
+/** Trainingstage direkt hintereinander (auch So → Mo), je Paar [erster, zweiter] in Wochenreihenfolge */
+export function backToBack(days: Weekday[]): [Weekday, Weekday][] {
+  const on = WEEK_ORDER.filter(d => days.includes(d))
+  if (on.length < 2) return []
+  return on.flatMap((d): [Weekday, Weekday][] => {
+    const next = WEEK_ORDER[(WEEK_ORDER.indexOf(d) + 1) % 7]
+    return days.includes(next) ? [[d, next]] : []
+  })
+}
+/** gleichmäßig verteilte Trainingstage für n Tage (Hinweis „Besser: Mo, Mi, Fr“) */
+export function spreadDays(n: number): Weekday[] {
+  const m: Record<number, Weekday[]> = {
+    1: ['mon'], 2: ['mon', 'thu'], 3: ['mon', 'wed', 'fri'], 4: ['mon', 'tue', 'thu', 'fri'],
+    5: ['mon', 'tue', 'wed', 'fri', 'sat'], 6: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat'],
+  }
+  return m[n] ?? [...WEEK_ORDER]
+}
+/** Schwerpunkt eines Tagesthemas: Ziel-Skills des Themas zuerst, dann die Körperregionen
+    („Handstand · Drücken · Rumpf“) */
+export function themeFocus(ix: Index, user: UserState, skills: Skill[], theme: { regions: Region[] }): string {
+  const goals = profileOf(ix, user).goals.map(g => skills.find(s => s.id === g)).filter((s): s is Skill => !!s)
+  // Rumpf läuft an jedem Tag mit – Rumpf-Skills nennen wir darum keinem Tag zu, nur Haupt-Bereiche
+  const names = goals.filter(s => { const r = ix.progressions.get(s.targets[0])?.region; return !!r && r !== 'core' && theme.regions.includes(r) }).map(s => s.name)
+  return [...names, ...theme.regions.map(r => regionLabel(r))].join(' · ')
+}
+
+export interface PlanDayView {
+  day: Weekday; workout: WorkoutId; name: string
+  /** Skill zuerst, dann Regionen: „Muscle-up · Ziehen · Rumpf“ */
+  focus: string
+  exercises: string[]
+  /** geschätzte Dauer inkl. Aufwärmen, auf 5 min gerundet */
+  minutes: number
+}
+/** Woche eines Plans als kompakte Tageszeilen (Onboarding „Dein Plan“): Workout, Schwerpunkt mit
+    trainiertem Skill vorn, Übungen auf der eigenen Stufe, Dauer wie der Generator sie rechnet */
+export function planPreviewWeek(ix: Index, user: UserState, plan: Plan, skills: Skill[]): PlanDayView[] {
+  const pix = indexCatalog(effectiveCatalog(ix.catalog, plan))
+  const goals = profileOf(ix, user).goals
+  return WEEK_ORDER.flatMap((day): PlanDayView[] => {
+    const w = pix.workouts.get(plan.weekplan[day] ?? '')
+    if (!w) return []
+    const slots = w.slots.filter(sl => pix.progressions.has(sl.progression) && !user.paused.includes(sl.progression))
+    const skillPids = new Set(slots.filter(sl => sl.block === 'skill').map(sl => sl.progression))
+    const trained = skills.filter(s => s.targets.some(pid => skillPids.has(pid)))
+    const named = (trained.some(s => goals.includes(s.id)) ? trained.filter(s => goals.includes(s.id)) : trained).slice(0, 2).map(s => s.name)
+    let min = WARMUP_MIN
+    const exercises = slots.map(sl => {
+      const step = currentStep(pix, user, sl.progression)
+      const ex = (sl.exercise ? pix.exercises.get(sl.exercise) : undefined) ?? step.exercise
+      min += slotMinutes(ex, step.target, sl.sets ?? step.target.sets)
+      return ex.name
+    })
+    const focus = [...named, ...(slots.length ? [focusOf(pix, slots)] : [])].join(' · ')
+    return [{ day, workout: w.id, name: w.name, focus, exercises, minutes: Math.round(min / 5) * 5 }]
+  })
 }

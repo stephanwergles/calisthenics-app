@@ -11,10 +11,13 @@ export const isOnboarded = (t: Training) => platform().prefs.get(key(t)) === '1'
 export const markOnboarded = (t: Training) => platform().prefs.set(key(t), '1')
 
 /** Neues Konto: noch keine Einheiten, kein Profil, kein eigener Plan – erst nach dem ersten Abgleich
-    (vorher wüsste die App nicht, ob der Server schon etwas hat) und nach dem Gesundheits-Hinweis */
+    (vorher wüsste die App nicht, ob der Server schon etwas hat). Der Gesundheits-Hinweis kommt im
+    Onboarding (nach „Plan erstellen“); wer es schließt, bekommt ihn danach über /consent. */
 export const needsOnboarding = (t: Training) =>
-  t.loaded && (!t.sync.account || !!t.sync.lastSync) && !t.sessions.length && !t.state.profile && !t.plan
-  && t.consent.disclaimer === DISCLAIMER_VERSION && !isOnboarded(t)
+  t.loaded && (!t.sync.account || !!t.sync.lastSync) && !t.sessions.length && !t.state.profile && !t.plan && !isOnboarded(t)
+
+/** Hinweis im Onboarding zeigen? (noch nicht in dieser Fassung bestätigt) */
+export const needsNotice = (t: Training) => t.consent.disclaimer !== DISCLAIMER_VERSION
 
 /** Onboarding als erledigt merken und das Modal schließen – nur diese Route im Root-Stack, auch
     wenn darüber noch etwas liegt (POP mit source entfernt genau sie). */

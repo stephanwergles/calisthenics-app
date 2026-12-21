@@ -1,5 +1,7 @@
 /* Planvorschlag ansehen: je Wochentag vorher → nachher, was dazukommt, wegfällt, sich ändert.
-   Erst „Übernehmen“ schreibt eine neue Planversion; „Später“ blendet ihn aus. (Web: SuggestionSheet) */
+   Erst „Plan übernehmen“ schreibt eine neue Planversion; „Später“ blendet ihn aus. Ohne eigenen Plan
+   (noch nie übernommen) die Wochenansicht wie im Onboarding; ohne Vorschlag „Dein Plan passt schon.“
+   bzw. was fehlt (screens/onboarding/plan.tsx). (Web: SuggestionSheet) */
 import { View } from 'react-native'
 import { router, Stack } from 'expo-router'
 import * as L from '@lever/core/logic.ts'
@@ -9,6 +11,7 @@ import { useApp } from '@/state/app'
 import { CloseButton, stackScreenOptions } from '@/navigation'
 import { Button, color, font, SheetScreen, Text } from '@/ui'
 import { DAY_NAME, Notice, Rows, Section } from '@/screens/plan/parts'
+import { goFromApp, PlanResult } from '@/screens/onboarding/plan'
 
 const KIND: Record<string, Key> = { neu: 'plan.suggestion.kind.new', raus: 'plan.suggestion.kind.out', sätze: 'plan.suggestion.kind.sets' }
 
@@ -19,7 +22,8 @@ export default function SuggestionScreen() {
     <Stack.Screen options={{ ...stackScreenOptions, headerShown: true }} />
     <CloseButton onPress={() => router.back()} />
   </>
-  if (!s) return <>{header}<SheetScreen title={tr('plan.suggestion.title')} /></>
+  if (!s || !t.plan) return <>{header}<PlanResult go={goFromApp} onChange={() => router.push('/profile/days')}
+    onDone={today => { if (today) { router.dismissAll(); router.navigate('/') } else router.back() }} /></>
 
   const profile = L.profileOf(t.ix, t.state)
   const goals = profile.goals.map(g => catalogData(t.ix.catalog).skills.find(x => x.id === g)?.name ?? g).join(', ')
@@ -37,7 +41,8 @@ export default function SuggestionScreen() {
       {header}
       <SheetScreen title={tr('plan.suggestion.title')} sub={tn('plan.suggestion.sub', s.changes, { goals })}
         footer={<>
-          <Button variant="primary" size="lg" icon="check" title={tr('plan.suggestion.accept', { n: version + 1 })} onPress={accept} />
+          <Text variant="small" style={{ textAlign: 'center' }}>{tr('onboarding.plan.undoHint')}</Text>
+          <Button variant="primary" icon="check" title={tr('onboarding.plan.accept')} onPress={accept} />
           <Button title={tr('plan.suggestion.later')} onPress={later} />
         </>}>
         <Text variant="muted">{tr('plan.suggestion.intro')}</Text>

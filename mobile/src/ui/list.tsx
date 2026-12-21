@@ -5,7 +5,7 @@ import { Pressable, View } from 'react-native'
 import { platform } from '@lever/core/platform.ts'
 import { Icon, type IconName } from './icon'
 import { Text } from './text'
-import { color, radius } from './theme'
+import { color, font, radius } from './theme'
 
 export interface ListRowProps {
   title: string
@@ -15,8 +15,14 @@ export interface ListRowProps {
   /** destruktive Zeile (rot) */
   danger?: boolean
   onPress?: () => void
-  /** rechts eigenes Element statt Chevron (z. B. Switch) */
+  /** rechts eigenes Element statt Chevron (z. B. Switch); false = ohne Chevron (sofortige Aktion) */
   accessory?: React.ReactNode
+  /** Farbe des Symbols (Standard Volt; global.md: Listen-Icons grau → color.muted) */
+  iconColor?: string
+  /** Wert rechts in Volt – nur für das eine, was gerade eine Handlung braucht („Jetzt testen“) */
+  trailingAccent?: boolean
+  /** Untertitel ohne Zeilenbegrenzung (Standard) bzw. höchstens so viele Zeilen */
+  subtitleLines?: number
 }
 
 export function ListGroup({ rows }: { rows: ListRowProps[] }) {
@@ -33,15 +39,15 @@ export function ListGroup({ rows }: { rows: ListRowProps[] }) {
   )
 }
 
-export function ListRow({ title, subtitle, trailing, icon, danger, onPress, accessory }: ListRowProps) {
+export function ListRow({ title, subtitle, trailing, icon, danger, onPress, accessory, iconColor, trailingAccent, subtitleLines }: ListRowProps) {
   const content = (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, paddingLeft: 16, paddingRight: 14, minHeight: 52 }}>
-      {icon && <View style={{ width: 26, alignItems: 'center' }}><Icon name={icon} size={19} color={danger ? color.danger : color.accent} /></View>}
+      {icon && <View style={{ width: 26, alignItems: 'center' }}><Icon name={icon} size={19} color={danger ? color.danger : iconColor ?? color.accent} /></View>}
       <View style={{ flex: 1, gap: 2 }}>
         <Text variant="label" style={{ fontSize: 16.5, color: danger ? color.danger : color.text }}>{title}</Text>
-        {subtitle ? <Text variant="small">{subtitle}</Text> : null}
+        {subtitle ? <Text variant="small" numberOfLines={subtitleLines}>{subtitle}</Text> : null}
       </View>
-      {trailing ? <Text variant="muted" numberOfLines={1}>{trailing}</Text> : null}
+      {trailing ? <Text variant="muted" numberOfLines={1} style={trailingAccent ? { color: color.accent, fontFamily: font.bodySemi } : undefined}>{trailing}</Text> : null}
       {accessory ?? (onPress ? <Icon name="right" size={13} color={color.muted} /> : null)}
     </View>
   )
