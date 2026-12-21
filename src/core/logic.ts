@@ -409,6 +409,30 @@ export const fmtDate = (date: string) =>
 export const fmtSet = (x: SetLog, ex: Exercise) =>
   `${x.value}${ex.unit === 'seconds' ? ' s' : ''}${x.weightKg ? ` +${fmtNum(x.weightKg)} kg` : ''}`
 export const fmtRest = (sec: number) => (sec >= 60 ? `${fmtClock(sec)} min` : `${sec} s`)
+/** Abgeschlossene Dauer als Text, nie Sekunden: „36 min“, „1 h 27 min“, „2 h“ (laufende Uhren: fmtClock/fmtDuration) */
+export function fmtSpan(sec: number): string {
+  const total = Math.max(0, Math.round(sec / 60)), h = Math.floor(total / 60), m = total % 60
+  return h && m ? t('logic.span.hm', { h, m }) : h ? t('logic.span.h', { h }) : t('logic.span.m', { m: sec > 0 ? Math.max(1, m) : 0 })
+}
+export type AmountUnit = 'reps' | 'seconds' | 'kg' | 'km' | 'hm' | 'min'
+/** Zahl immer mit Einheit: „5 Wdh.“, „55 s“, „7,5 kg“; signed = Differenz mit Vorzeichen („+10 s“, „−2 Wdh.“) */
+export function fmtAmount(n: number, unit: AmountUnit, opts: { signed?: boolean } = {}): string {
+  const v = fmtNum(Math.abs(n))
+  const sign = opts.signed ? (n > 0 ? '+' : n < 0 ? '−' : '±') : n < 0 ? '−' : ''
+  return t(`logic.amount.${unit}` as Key, { n: `${sign}${v}` })
+}
+/** Antworten des Kurztests (Bereichs-Pillen „0 / 1–3 / 4–7 / 8–12 / 13+“): id, Anzeige, Spanne (max null = offen) */
+export const REP_RANGES: readonly { id: string; title: string; min: number; max: number | null }[] = [
+  { id: '0', title: '0', min: 0, max: 0 }, { id: '1-3', title: '1–3', min: 1, max: 3 }, { id: '4-7', title: '4–7', min: 4, max: 7 },
+  { id: '8-12', title: '8–12', min: 8, max: 12 }, { id: '13+', title: '13+', min: 13, max: null },
+]
+/** Bereich zu einem Wert (z. B. aus einer früheren Einstufung) – für die Vorbelegung ohne stille Auswahl nur bei echten Werten */
+export const repRangeOf = (n: number) => REP_RANGES.find(r => n >= r.min && (r.max == null || n <= r.max))!.id
+/** Datum als Eyebrow auf Detailseiten: „Montag, 21. Dezember“ */
+export const fmtLongDate = (date: string) =>
+  new Date(`${date}T12:00`).toLocaleDateString(intl(), { weekday: 'long', day: 'numeric', month: 'long' })
+/** Datum als feste linke Spalte in Listen: { weekday: „Mi“, day: „16“ } */
+export const fmtDayColumn = (date: string) => ({ weekday: WEEKDAY_SHORT[weekdayOf(date)], day: String(Number(date.slice(8, 10))) })
 
 /* ── Ansicht eines Workouts ──────────────────────────────────────────────── */
 
@@ -699,15 +723,39 @@ export const addDays = (date: string, n: number) => {
 /** Montag der Woche, in der `date` liegt */
 export const weekStart = (date: string) => addDays(date, -((new Date(`${date}T12:00`).getDay() + 6) % 7))
 
-export interface WeekDay { date: string; label: string; trained: boolean; cardio: boolean; today: boolean; planned: boolean }
-/** die laufende Woche Mo–So: trainiert, Cardio, heute, laut Wochenplan vorgesehen */
-export function weekStrip(ix: Index, sessions: Session[], activities: Activity[], today: string): WeekDay[] {
-  const marks = calendarMarks(sessions, activities), mon = weekStart(today)
-  return WEEK_ORDER.map((wd, i) => {
-    const date = addDays(mon, i)
-    return { date, label: WEEKDAY_SHORT[wd], trained: marks.trained.has(date), cardio: marks.cardio.has(date),
-      today: date === today, planned: !!ix.catalog.weekplan[wd] }
+/** Zustand eines Kalendertags in der gemeinsamen Tages-Sprache (Woche auf Heute, Plan-Woche, Log-Kalender):
+    trainiert · geplant (heute oder später) · verpasst (geplant, vorbei, nichts trainiert) · leer (Ruhetag/frei).
+    „heute“ und „Cardio“ kommen als eigene Merkmale dazu. */
+export type DayState = 'trained' | 'planned' | 'missed' | 'empty'
+export interface DayInfo { date: string; state: DayState; today: boolean; cardio: boolean }
+/** Tageszustände für beliebige Tage. Verpasst zählt erst ab der ersten Einheit überhaupt (vorher gab es
+    keinen Plan, den man verpassen konnte) und nie in einer Pause/im Urlaub. `running` = Einheit des
+    laufenden Trainings: Sie füllt den Tag erst mit „Fertig“. */
+export function dayStates(ix: Index, sessions: Session[], activities: Activity[], dates: string[], today: string,
+  opts: { running?: string; phases?: Phase[] } = {}): DayInfo[] {
+  const done = sessions.filter(s => s.id !== opts.running && !s.deleted)
+  const marks = calendarMarks(done, activities)
+  const first = done.filter(isTrained).map(s => s.date).sort()[0]
+  const resting = (d: string) => (opts.phases ?? []).some(p => (p.kind === 'pause' || p.kind === 'vacation') && p.from <= d && (!p.to || p.to >= d))
+  return dates.map(date => {
+    const planned = !!ix.catalog.weekplan[weekdayOf(date)]
+    const state: DayState = marks.trained.has(date) ? 'trained'
+      : planned && date >= today ? 'planned'
+      : planned && !!first && date >= first && !resting(date) ? 'missed'
+      : 'empty'
+    return { date, state, today: date === today, cardio: marks.cardio.has(date) }
   })
+}
+
+export interface WeekDay extends DayInfo { label: string; trained: boolean; planned: boolean }
+/** die laufende Woche Mo–So: trainiert, Cardio, heute, laut Wochenplan vorgesehen, Tageszustand */
+export function weekStrip(ix: Index, sessions: Session[], activities: Activity[], today: string,
+  opts: { running?: string; phases?: Phase[] } = {}): WeekDay[] {
+  const mon = weekStart(today)
+  const dates = WEEK_ORDER.map((_, i) => addDays(mon, i))
+  return dayStates(ix, sessions, activities, dates, today, opts).map((d, i) => ({
+    ...d, label: WEEKDAY_SHORT[WEEK_ORDER[i]], trained: d.state === 'trained', planned: !!ix.catalog.weekplan[WEEK_ORDER[i]],
+  }))
 }
 
 /** Wochen in Serie mit mindestens einer Einheit; die laufende Woche zählt mit, bricht die Serie aber nicht */
@@ -807,6 +855,42 @@ export function unlockProgress(sessions: Session[], exercise: ExerciseId, target
   const done = last && ok(last) ? (prev && ok(prev) ? 2 : 1) : 0
   const missing = last ? last.slice(0, target.sets).filter(x => !meetsUnlock(x, target, next)).length : target.sets
   return { done, needed: 2, missing, sessions: complete.length }
+}
+
+/** Stand einer Leiter für die Stufen-Segmente (ersetzt den Prozent-Ring): Stufe i von n, wie viele der
+    2 nötigen Einheiten am Stück geschafft sind und der passende Satz darunter –
+    „0 von 2 Einheiten“, „Noch 1× bis Stufe 3“ (letzte Einheit hat alle Sätze erfüllt), „Stufe 3 frei“.
+    `accent` = Satz in Volt (es geht gerade voran). Letzte Stufe oder manuelle Freischaltung: kein Satz. */
+export interface StageStatus {
+  /** 1-basiert, wie angezeigt */
+  stage: number; total: number
+  /** qualifizierende Einheiten am Stück (0–2) von `needed` */
+  done: number; needed: number
+  /** letzte vollständige Einheit hat alle Sätze erfüllt, eine fehlt noch */
+  oneMore: boolean
+  /** Freischalt-Regel erfüllt: nächste Stufe frei */
+  ready: boolean
+  /** „Stufe 2/3“ */
+  label: string
+  /** „0 von 2 Einheiten“ · „Noch 1× bis Stufe 3“ · „Stufe 3 frei“ · null */
+  detail: string | null
+  accent: boolean
+}
+export function stageStatus(sessions: Session[], step: Pick<Step, 'index' | 'total' | 'exercise' | 'target' | 'next' | 'nextTarget'>): StageStatus {
+  const p = step.next ? unlockProgress(sessions, step.exercise.id, step.target, step.nextTarget) : null
+  const done = p?.done ?? 0, needed = p?.needed ?? 2
+  const ready = !!p && done >= needed, oneMore = !!p && !ready && done === needed - 1
+  const nextStage = step.index + 2
+  const detail = !p ? null : ready ? t('logic.stageReady', { i: nextStage })
+    : oneMore ? t('logic.stageOneMore', { i: nextStage }) : t('logic.stageSessions', { done, n: needed })
+  return { stage: step.index + 1, total: step.total, done, needed, oneMore, ready,
+    label: t('logic.stage', { i: step.index + 1, n: step.total }), detail, accent: ready || oneMore }
+}
+/** Die Freischalt-Regel im Wortlaut („Schaffe in 2 Einheiten hintereinander alle Sätze mit mindestens 5 Wdh.“) */
+export function unlockRule(exercise: Exercise, target: Target): string | null {
+  if (target.unlockAt == null) return null
+  const s = t('logic.unlockRule', { n: 2, value: fmtAmount(target.unlockAt, exercise.unit === 'seconds' ? 'seconds' : 'reps') })
+  return s.endsWith('.') ? s : `${s}.`
 }
 
 /** Für die aktuelle Stufe: beste Einheit (größte Summe, Zusatzgewicht eingerechnet) und in Worten, was zum Freischalten fehlt */

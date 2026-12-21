@@ -1,7 +1,7 @@
 /* Heute: die Woche auf einen Blick, das Workout des Tages als große Karte, darunter die Skills
    mit dem kürzesten Weg zur nächsten Stufe. (Web: src/client/components/HomeView.tsx) */
 import { useEffect, useMemo, useState } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import * as L from '@lever/core/logic.ts'
 import { catalogData } from '@lever/core/data.ts'
@@ -11,7 +11,8 @@ import { WorkoutStrip } from '@/screens/plan/workout-strip'
 import { workoutSize } from '@/screens/plan/workouts'
 import { dayHref } from '@/screens/log/params'
 import { HeaderButton } from '@/navigation'
-import { Button, Card, color, ExerciseStill, font, GUTTER, hasClip, Icon, type IconName, radius, Ring, SectionTitle, space, Text, Wordmark } from '@/ui'
+import { Button, Card, color, DayMark, ExerciseStill, font, GUTTER, hasClip, Icon, type IconName, radius, SectionTitle, space, StageBar, Text, Wordmark } from '@/ui'
+import { activeSessionId } from '@lever/core/useTraining.ts'
 
 export function Today() {
   const { t, slots, started, doneToday: done, start, startWorkout, openTraining } = useApp()
@@ -20,7 +21,9 @@ export function Today() {
   // ausgewählter Tag der Wochenleiste (wie im Log): zeigt ein Banner; heute = keins
   const [sel, setSel] = useState<string | null>(null)
   useEffect(() => setSel(null), [t.today])
-  const week = useMemo(() => L.weekStrip(t.ix, t.sessions, t.activities, t.today), [t.ix, t.sessions, t.activities, t.today, locale])
+  const running = t.active ? activeSessionId(t.active) : undefined
+  const week = useMemo(() => L.weekStrip(t.ix, t.sessions, t.activities, t.today, { running, phases: t.state.phases }),
+    [t.ix, t.sessions, t.activities, t.today, running, t.state.phases, locale])
   const streak = useMemo(() => L.streakWeeks(t.sessions, t.today, t.state.phases), [t.sessions, t.today, t.state.phases])
   const minutes = useMemo(() => L.estimateMinutes(t.sessions, t.workout), [t.sessions, t.workout])
   const skills = useMemo(() => L.nextSkills(t.ix, t.state, t.sessions), [t.ix, t.state, t.sessions, locale])
@@ -68,30 +71,12 @@ export function Today() {
 
         {/* Woche */}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }} accessibilityLabel={tr('home.weekAria')}>
-          {week.map(d => {
-            const selected = d.date === sel
-            return (
-            <Pressable key={d.date} accessibilityRole="button" accessibilityState={{ selected: selected || (!sel && d.today) }}
-              onPress={() => setSel(cur => (d.today || cur === d.date ? null : d.date))}
-              style={({ pressed }) => ({ alignItems: 'center', gap: 6, opacity: pressed ? 0.7 : 1 })}
-              accessibilityLabel={`${d.label}${d.trained ? tr('home.dayTrained') : d.planned ? tr('home.dayPlanned') : ''}${d.cardio ? tr('home.dayCardio') : ''}${d.today ? tr('home.dayToday') : ''}`}>
-              <Text variant="small" style={{ fontFamily: font.bodyBold, textTransform: 'uppercase', color: d.today || selected ? color.text : color.muted }}>{d.label}</Text>
-              <View style={{
-                width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center',
-                backgroundColor: d.trained ? color.chalk : d.today ? color.accent : 'transparent',
-                // jeder Tag ist antippbar: geplant = Volt-Ring, sonst dünner Rand (Fläche oder Rand = anfassbar)
-                borderWidth: d.trained || d.today ? 0 : d.planned ? 2 : 1,
-                borderColor: d.planned ? color.accent : color.line,
-                // ausgewählt: weißer Ring außen
-                boxShadow: selected ? `0 0 0 2px ${color.bg}, 0 0 0 4px ${color.text}` : undefined,
-              }}>
-                {d.trained ? <Icon name="check" size={16} color={color.onAccent} weight="bold" />
-                  : <Text style={{ fontFamily: font.display, fontSize: 17, color: d.today ? color.onAccent : d.planned ? color.accent : color.muted }}>{Number(d.date.slice(8))}</Text>}
-              </View>
-              {d.cardio && <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: color.accent, marginTop: -2 }} />}
-            </Pressable>
-            )
-          })}
+          {/* gemeinsame Tages-Sprache (DayMark); Tipp wählt einen Tag, Tipp auf heute zurück */}
+          {week.map(d => (
+            <DayMark key={d.date} day={Number(d.date.slice(8))} weekday={d.label} state={d.state} today={d.today} cardio={d.cardio}
+              selected={d.date === sel} label={L.WEEKDAY_LONG[L.weekdayOf(d.date)]}
+              onPress={() => setSel(cur => (d.today || cur === d.date ? null : d.date))} />
+          ))}
         </View>
         {notice && <Text variant="muted" accessibilityLiveRegion="polite" style={{ color: color.text, backgroundColor: color.accentDim, padding: 12, borderRadius: 14, overflow: 'hidden' }}>{notice}</Text>}
 
@@ -136,23 +121,20 @@ export function Today() {
             <SectionTitle title={tr('home.nextSkills')} right={<Button size="sm" variant="ghost" title={tr('home.allSkills')} icon="right" onPress={() => router.navigate('/skills')} />} />
             <View style={{ gap: 10 }}>
               {skills.map(s => {
-                const pct = Math.round(s.readiness * 100)
-                const prog = L.unlockProgress(t.sessions, s.step.exercise.id, s.step.target, s.step.nextTarget)
-                const ready = !!prog && prog.done >= prog.needed
+                const st = L.stageStatus(t.sessions, s.step)
                 return (
-                  <Card key={s.pid} active={ready} onPress={() => router.push({ pathname: '/progression/[pid]', params: { pid: s.pid } })}
-                    label={L.progressionName(t.ix, s.pid)} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-                    <Ring size={52} stroke={5} progress={s.readiness}>
-                      {ready ? <Icon name="check" size={20} color={color.accent} weight="bold" /> : <Text style={{ fontFamily: font.display, fontSize: 14, color: color.text }}>{pct}%</Text>}
-                    </Ring>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text variant="title" style={{ fontSize: 19 }}>{L.progressionName(t.ix, s.pid)}</Text>
-                      <Text variant="small">{ready
-                        ? tr('home.readyFor', { name: s.step.next!.name })
-                        : tr('home.skillProgress', { exercise: s.step.exercise.name, stage: s.step.index + 1, total: s.step.total, done: prog?.done ?? 0 })}</Text>
+                  <Card key={s.pid} active={st.ready} onPress={() => router.push({ pathname: '/progression/[pid]', params: { pid: s.pid } })}
+                    label={`${L.progressionName(t.ix, s.pid)}, ${s.step.exercise.name}, ${st.label}${st.detail ? `, ${st.detail}` : ''}`} style={{ gap: 10 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text variant="title" style={{ fontSize: 19 }}>{L.progressionName(t.ix, s.pid)}</Text>
+                        <Text variant="small" style={{ color: color.text }}>{s.step.exercise.name}</Text>
+                      </View>
+                      {st.ready ? <Button size="sm" variant="outline" title={tr('home.unlock')}
+                        onPress={() => t.setState(x => ({ ...x, current: { ...x.current, [s.pid]: s.step.next!.id } }))} />
+                        : <Icon name="right" size={14} color={color.muted} />}
                     </View>
-                    {ready && <Button size="sm" variant="outline" title={tr('home.unlock')}
-                      onPress={() => t.setState(st => ({ ...st, current: { ...st.current, [s.pid]: s.step.next!.id } }))} />}
+                    <StageBar status={st} />
                   </Card>
                 )
               })}

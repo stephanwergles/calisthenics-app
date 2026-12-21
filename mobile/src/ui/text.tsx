@@ -1,4 +1,4 @@
-/* Text-Varianten. Display = Barlow Condensed in Großbuchstaben (Überschriften, Zahlen),
+/* Text-Varianten (Eyebrows grau, nie Volt). Display = Barlow Condensed in Großbuchstaben (Überschriften, Zahlen),
    sonst Barlow. Wichtige Daten sind auswählbar (selectable). */
 import { StyleSheet, Text as RNText, type TextProps, type TextStyle } from 'react-native'
 import { color, font } from './theme'
@@ -14,7 +14,7 @@ const styles: Record<Variant, TextStyle> = {
   display: { fontFamily: font.display, fontSize: 30, lineHeight: 29, color: color.text, textTransform: 'uppercase', letterSpacing: 0.3 },
   hero: { fontFamily: font.displayBlack, fontSize: 52, lineHeight: 49, color: color.text, textTransform: 'uppercase' },
   num: { fontFamily: font.display, fontSize: 28, lineHeight: 30, color: color.text, fontVariant: ['tabular-nums'] },
-  eyebrow: { fontFamily: font.bodyBold, fontSize: 12, lineHeight: 16, color: color.accent, textTransform: 'uppercase', letterSpacing: 1.6 },
+  eyebrow: { fontFamily: font.bodyBold, fontSize: 12, lineHeight: 16, color: color.muted, textTransform: 'uppercase', letterSpacing: 1.6 },
 }
 
 const DISPLAY = new Set<string>([font.display, font.displayBlack, font.displaySemi].filter(Boolean) as string[])

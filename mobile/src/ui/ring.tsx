@@ -1,4 +1,5 @@
-/* Fortschrittsring (Skills, Pause, Halte-Timer). progress 0–1, Inhalt in der Mitte. */
+/* Ringe für Zeit (Pause, Halte-Timer, Countdown). Fortschritt einer Leiter/eines Skills nie als Ring
+   oder Prozent, sondern als Stufen-Segmente (StageBar in ./stage). progress 0–1, Inhalt in der Mitte. */
 import { useEffect } from 'react'
 import { View } from 'react-native'
 import Animated, { cancelAnimation, Easing, useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated'

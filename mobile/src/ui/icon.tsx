@@ -43,6 +43,7 @@ const ICONS = {
   share: { ios: 'square.and.arrow.up', android: 'ios_share' },
   import: { ios: 'square.and.arrow.down', android: 'download' },
   target: { ios: 'target', android: 'my_location' },
+  flag: { ios: 'flag', android: 'flag' },
   dumbbell: { ios: 'dumbbell', android: 'fitness_center' },
   gauge: { ios: 'gauge.with.dots.needle.33percent', android: 'speed' },
   globe: { ios: 'globe', android: 'language' },

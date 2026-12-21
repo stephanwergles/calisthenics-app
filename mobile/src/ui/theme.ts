@@ -22,6 +22,28 @@ export const color = {
   glassLine: 'rgba(255, 255, 255, 0.12)',
   ghost: 'rgba(255, 255, 255, 0.055)',
   scrim: 'rgba(0, 0, 0, 0.5)',
+
+  /* Zustands-Sprache (global.md): Kreideweiß = erledigt, Volt = jetzt/Auswahl, Grau = Nebeninfo/offen */
+  /** erledigt/geschafft/trainiert (Fläche) – Inhalt darauf in onDone */
+  done: '#f4f4f4',
+  onDone: '#101010',
+  /** Text auf Ghost-Knöpfen und hellen Nebenaktionen – nie grau */
+  ghostText: '#ededed',
+  /** offene Segmente/Spuren (Stufen-Segmente, Einheiten) */
+  track: '#3d3d3d',
+  /** Ring „offen“/„gesperrt“ an Stufen-Markern, Rand freier Bedienelemente (≥ 3:1 auf bg) */
+  ringOpen: '#6e6e6e',
+  /** Tag geplant: heller neutraler Ring */
+  ringPlanned: '#cfcfcf',
+  /** Tag verpasst: dünner grauer Ring */
+  ringMissed: '#5c5c5c',
+  /** Fläche freier Bedienelemente (Tage-Wähler, Bereichs-Pillen, Zähler-Knöpfe) */
+  control: 'rgba(255, 255, 255, 0.07)',
+  /** Rand freier Bedienelemente (≥ 3:1 auf bg) */
+  controlLine: '#757575',
+  /** gesperrter Hauptknopf: neutrale Fläche, grauer Text */
+  disabledFill: '#262626',
+  disabledText: '#979797',
 } as const
 
 /** Schriftfamilien (über expo-font aus app.config.ts eingebunden) */

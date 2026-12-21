@@ -6,7 +6,7 @@ import * as L from '@lever/core/logic.ts'
 import { t as tr } from '@lever/core/i18n/index.ts'
 import { platform } from '@lever/core/platform.ts'
 import type { Exercise } from '@lever/domain/model.ts'
-import { color, ExerciseStill, font, Icon, MenuLink, Ring, sf, Text } from '@/ui'
+import { color, ExerciseStill, font, Icon, MenuLink, sf, StageBar, Text } from '@/ui'
 import { Bar } from './shared'
 
 const pct = (share: number) => Math.round(share * 100)
@@ -67,28 +67,25 @@ export function SkillRow({ card, full, onToggleGoal }: { card: L.SkillCard; full
   )
 }
 
-/** Ziel als Karte: Ring mit Prozent, Name, aktuelle Stufe */
-export function GoalCard({ id, name, share, stage, current, onRemove }: {
-  id: string; name: string; share: number; stage: string; current: string; onRemove: () => void
+/** Ziel als Karte: Name, aktuelle Übung, Stufen-Segmente der am wenigsten fortgeschrittenen Ziel-Leiter */
+export function GoalCard({ id, name, share, stage, current, status, onRemove }: {
+  id: string; name: string; share: number; stage: string; current: string; status?: L.StageStatus; onRemove: () => void
 }) {
   // erreichtes Ziel bleibt (weiter verfeinern), ist aber als erreicht erkennbar
   const reached = share >= 1
   return (
     <MenuLink href={{ pathname: '/skill/[id]', params: { id } }} onPress={tapHaptic} preview
       menu={<GoalMenu goal full onToggle={onRemove} />}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`${name}, ${tr('skills.percentLabel', { n: pct(share) })}, ${stage} · ${current}`}
+        <Pressable accessibilityRole="button" accessibilityLabel={[name, reached ? tr('skills.reachedSub') : `${stage} · ${current}`, !reached ? status?.detail : null].filter(Boolean).join(', ')}
           style={{
             flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 20, borderCurve: 'continuous',
-            backgroundColor: color.card, borderWidth: 1, borderColor: color.accentLine,
+            backgroundColor: color.card, borderWidth: 1, borderColor: color.line,
           }}>
-          <Ring size={58} stroke={5} progress={share}>
-            {reached
-              ? <Icon name="check" size={22} color={color.accent} weight="bold" />
-              : <Text style={{ fontFamily: font.display, fontSize: 15, color: color.text }}>{tr('skills.percent', { n: pct(share) })}</Text>}
-          </Ring>
           <View style={{ flex: 1, gap: 3 }}>
             <Text variant="title" style={{ fontSize: 21 }}>{name}</Text>
-            <Text variant="small" numberOfLines={2}>{reached ? tr('skills.reachedSub') : `${stage} · ${current}`}</Text>
+            <Text variant="small" numberOfLines={2} style={{ color: color.text }}>{reached ? tr('skills.reachedSub') : current}</Text>
+            {status ? <StageBar status={status} reached={reached} hideText={reached} style={{ marginTop: 8 }} />
+              : !reached ? <Text variant="small">{stage}</Text> : null}
           </View>
           <Icon name="right" size={13} color={color.muted} />
         </Pressable>

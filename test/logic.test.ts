@@ -794,3 +794,58 @@ test('Vorgabe des Coachs belegt vor, bis heute ein Satz steht', () => {
   assert.deepEqual(L.prefill([set(1, 5, 5)], [set(2, 9)], 2, t, ex, goal), { value: 5, weightKg: 5 })
   assert.deepEqual(L.prefill([set(1, 5, 5)], [], 1, t, ex, goal), { value: 5, weightKg: 5 }, 'eigener Satz bleibt')
 })
+
+test('Tages-Zustände: trainiert, geplant, verpasst, leer; laufende Einheit zählt erst mit Fertig', () => {
+  // Plan: So pull, Mo legs, Mi push. Erste Einheit Mo 05.10.
+  const sessions = [sess('2026-10-05', 'legs', [['pistol-squat-assisted', [6]]]), sess('2026-10-13', 'push', [['dip', [8]]])]
+  const days = ['2026-09-28', '2026-10-04', '2026-10-05', '2026-10-06', '2026-10-07', '2026-10-13', '2026-10-14', '2026-10-18']
+  const st = L.dayStates(ix, sessions, [{ id: 'a', date: '2026-10-06', kind: 'run' }], days, '2026-10-13')
+  assert.deepEqual(st.map(d => d.state), ['empty', 'empty', 'trained', 'empty', 'missed', 'trained', 'planned', 'planned'],
+    'vor der ersten Einheit nichts verpasst; Di frei; Mi 07. verpasst; heute trainiert; Mi/So geplant')
+  assert.ok(st[3].cardio && !st[2].cardio)
+  assert.ok(st[5].today && !st[4].today)
+  const running = L.dayStates(ix, sessions, [], ['2026-10-13'], '2026-10-13', { running: sessions[1].id })
+  assert.equal(running[0].state, 'empty', 'laufendes Training füllt den Tag noch nicht (Di ist kein Plantag)')
+  const paused = L.dayStates(ix, sessions, [], ['2026-10-07'], '2026-10-13', { phases: [{ id: 'p', kind: 'vacation', from: '2026-10-06', to: '2026-10-08' }] })
+  assert.equal(paused[0].state, 'empty', 'im Urlaub wird nichts verpasst')
+  const week = L.weekStrip(ix, sessions, [], '2026-10-13')
+  assert.deepEqual(week.map(d => d.state), ['missed', 'trained', 'planned', 'empty', 'empty', 'empty', 'planned'])
+})
+
+test('Stufen-Segmente: x von 2 Einheiten, Noch 1× bis Stufe n, frei', () => {
+  const step = L.currentStep(ix, state, 'muscle-up-pull')   // Chest-to-Bar, Stufe 2/3, 5 × 3, Schwelle 5
+  const cb = (d: string, v: number[]) => sess(d, 'pull', [['chest-to-bar-pull-up', v]])
+  const none = L.stageStatus([], step)
+  assert.equal(none.label, 'Stufe 2/3')
+  assert.equal(none.detail, '0 von 2 Einheiten')
+  assert.ok(!none.accent && !none.oneMore && !none.ready)
+  const one = L.stageStatus([cb('2026-10-01', [3, 3, 3, 3, 3]), cb('2026-10-04', [5, 5, 5, 5, 5])], step)
+  assert.equal(one.detail, 'Noch 1× bis Stufe 3')
+  assert.ok(one.oneMore && one.accent && one.done === 1)
+  const failed = L.stageStatus([cb('2026-10-01', [5, 5, 5, 5, 5]), cb('2026-10-04', [5, 5, 5, 5, 4])], step)
+  assert.equal(failed.detail, '0 von 2 Einheiten', 'letzte Einheit nicht in allen Sätzen erfüllt')
+  const ready = L.stageStatus([cb('2026-10-01', [5, 5, 5, 5, 5]), cb('2026-10-04', [6, 5, 5, 5, 5])], step)
+  assert.ok(ready.ready && ready.accent)
+  assert.equal(ready.detail, 'Stufe 3 frei')
+  const last = L.stageStatus([], L.currentStep(ix, { current: { 'muscle-up-pull': 'muscle-up' }, paused: [] }, 'muscle-up-pull'))
+  assert.equal(last.detail, null, 'letzte Stufe: kein Satz')
+  assert.equal(last.label, 'Stufe 3/3')
+  assert.equal(L.unlockRule(step.exercise, step.target), 'Schaffe in 2 Einheiten hintereinander alle Sätze mit mindestens 5 Wdh.')
+})
+
+test('Formate: Dauer ohne Sekunden, Zahl mit Einheit, Datum als Eyebrow und Spalte', () => {
+  assert.equal(L.fmtSpan(36 * 60), '36 min')
+  assert.equal(L.fmtSpan(87 * 60 + 20), '1 h 27 min')
+  assert.equal(L.fmtSpan(7200), '2 h')
+  assert.equal(L.fmtSpan(20), '1 min', 'kurze Einheit nie 0 min')
+  assert.equal(L.fmtSpan(0), '0 min')
+  assert.equal(L.fmtAmount(5, 'reps'), '5 Wdh.')
+  assert.equal(L.fmtAmount(10, 'seconds', { signed: true }), '+10 s')
+  assert.equal(L.fmtAmount(-2, 'reps', { signed: true }), '−2 Wdh.')
+  assert.equal(L.fmtAmount(7.5, 'kg'), '7,5 kg')
+  assert.equal(L.fmtAmount(5.5, 'km'), '5,5 km')
+  assert.equal(L.fmtLongDate('2026-12-21'), 'Montag, 21. Dezember')
+  assert.deepEqual(L.fmtDayColumn('2026-12-16'), { weekday: 'Mi', day: '16' })
+  assert.deepEqual(L.REP_RANGES.map(r => r.title), ['0', '1–3', '4–7', '8–12', '13+'])
+  assert.deepEqual([0, 3, 4, 12, 30].map(L.repRangeOf), ['0', '1-3', '4-7', '8-12', '13+'])
+})

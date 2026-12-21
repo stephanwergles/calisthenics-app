@@ -96,7 +96,8 @@ function Goals() {
       {goals.length > 0 && (
         <View style={{ gap: 10 }}>
           {goals.map(({ skill, p }) => (
-            <GoalCard key={skill.id} id={skill.id} name={skill.name} share={p.share} stage={p.stage} current={p.current} onRemove={() => toggle(skill.id, false)} />
+            <GoalCard key={skill.id} id={skill.id} name={skill.name} share={p.share} stage={p.stage} current={p.current} onRemove={() => toggle(skill.id, false)}
+              status={p.pid ? L.stageStatus(t.sessions, L.currentStep(t.ix, t.state, p.pid)) : undefined} />
           ))}
         </View>
       )}

@@ -1,7 +1,9 @@
-/* Button-System wie im Web: Kapseln, Icon-Buttons rund. Varianten
-   primary (genau eine Hauptaktion: Volt, Display-Schrift) · secondary (Glas) · outline (Volt-Rand)
-   · ghost (Nebenaktion) · danger (destruktiv). Mindestens 44 pt hoch. Leitregel: Fläche oder Rand
-   = anfassbar. */
+/* Button-System: Kapseln, Icon-Buttons rund. Varianten
+   primary (genau eine Hauptaktion je Ansicht: Volt, Display-Schrift, 56 pt) · secondary (Glas)
+   · outline (Volt-Rand) · ghost (Nebenaktion, heller Text #EDEDED – nie grau) · danger (Löschen).
+   Mindestens 44 pt hoch. Leitregel: Fläche oder Rand = anfassbar.
+   Gesperrter Hauptknopf: neutrale Fläche, grauer Text, kein Schein, kein Icon – heißt weiter nach seiner
+   Aktion; was fehlt, steht als Hinweis darüber (nicht im Knopf). */
 import { ActivityIndicator, Pressable, View, type StyleProp, type ViewStyle } from 'react-native'
 import { platform } from '@lever/core/platform.ts'
 import { Icon, type IconName } from './icon'
@@ -19,7 +21,7 @@ const SURFACE: Record<ButtonVariant, ViewStyle> = {
   danger: { backgroundColor: color.dangerDim, borderWidth: 1, borderColor: color.dangerLine },
 }
 const FG: Record<ButtonVariant, string> = {
-  primary: color.onAccent, secondary: color.text, outline: color.accent, ghost: color.muted, danger: color.danger,
+  primary: color.onAccent, secondary: color.text, outline: color.accent, ghost: color.ghostText, danger: color.danger,
 }
 const HEIGHT: Record<Size, number> = { sm: 36, md: TAP, lg: 56 }
 
@@ -27,6 +29,7 @@ export interface ButtonProps {
   title?: string
   icon?: IconName
   variant?: ButtonVariant
+  /** Standard: lg (56 pt) für primary, sonst md (44 pt) */
   size?: Size
   onPress?: () => void
   disabled?: boolean
@@ -41,10 +44,13 @@ export interface ButtonProps {
   haptic?: boolean
 }
 
-export function Button({ title, icon, variant = 'secondary', size = 'md', onPress, disabled, busy, block, label, style, haptic = true }: ButtonProps) {
+export function Button({ title, icon, variant = 'secondary', size: sizeProp, onPress, disabled, busy, block, label, style, haptic = true }: ButtonProps) {
+  const size: Size = sizeProp ?? (variant === 'primary' ? 'lg' : 'md')
   const h = HEIGHT[size]
   const iconOnly = !title
-  const fg = FG[variant]
+  // gesperrter Hauptknopf: eigener neutraler Zustand statt halbtransparentem Volt
+  const lockedPrimary = variant === 'primary' && !!disabled && !busy && !iconOnly
+  const fg = lockedPrimary ? color.disabledText : FG[variant]
   const display = variant === 'primary'
   return (
     <Pressable
@@ -59,15 +65,15 @@ export function Button({ title, icon, variant = 'secondary', size = 'md', onPres
           height: h, minWidth: h, borderRadius: 999, borderCurve: 'continuous',
           paddingHorizontal: iconOnly ? 0 : size === 'sm' ? 14 : 20,
           flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-          opacity: disabled ? 0.45 : 1,
+          opacity: disabled && !lockedPrimary ? 0.45 : 1,
           transform: [{ scale: pressed ? 0.97 : 1 }],
         },
-        SURFACE[variant],
+        lockedPrimary ? { backgroundColor: color.disabledFill } : SURFACE[variant],
         pressed && variant !== 'primary' ? { backgroundColor: 'rgba(255, 255, 255, 0.14)' } : null,
         block ? { alignSelf: 'stretch' } : null,
         style,
       ]}>
-      {busy ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={size === 'sm' ? 15 : size === 'lg' ? 20 : 18} color={fg} /> : null}
+      {busy ? <ActivityIndicator color={fg} /> : icon && !lockedPrimary ? <Icon name={icon} size={size === 'sm' ? 15 : size === 'lg' ? 20 : 18} color={fg} /> : null}
       {title ? (
         <Text
           numberOfLines={1}

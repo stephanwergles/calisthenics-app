@@ -10,7 +10,8 @@ import { getLocale, intl, t as tr, tn } from '@lever/core/i18n/index.ts'
 import type { Activity, Session } from '@lever/domain/model.ts'
 import { platform } from '@lever/core/platform.ts'
 import type { Training } from '@lever/core/useTraining.ts'
-import { activityIcon, Button, color, font, Icon, MenuLink, radius, Text } from '@/ui'
+import { activityIcon, Button, color, DayMark, font, Icon, MenuLink, radius, Text } from '@/ui'
+import { activeSessionId } from '@lever/core/useTraining.ts'
 import { dayHref, type DayItem } from './params'
 import { confirmRemoveActivity, confirmRemoveSession } from './actions'
 
@@ -18,8 +19,11 @@ type FeedItem = { kind: 'session'; id: string; date: string; s: Session } | { ki
 
 export function Month({ t, month, setMonth }: { t: Training; month: string; setMonth: (m: string) => void }) {
   const locale = getLocale()
-  const marks = useMemo(() => L.calendarMarks(t.sessions, t.activities), [t.sessions, t.activities])
   const grid = L.monthGrid(month)
+  const running = t.active ? activeSessionId(t.active) : undefined
+  // Tageszustände in der gemeinsamen Tages-Sprache (DayMark); laufendes Training füllt den Tag erst mit „Fertig“
+  const states = useMemo(() => L.dayStates(t.ix, t.sessions, t.activities, L.monthGrid(month).days, t.today, { running, phases: t.state.phases }),
+    [t.ix, t.sessions, t.activities, month, t.today, running, t.state.phases])
   const stats = useMemo(() => L.monthStats(t.sessions, t.activities, month), [t.sessions, t.activities, month, locale])
   const hours = Math.floor(stats.durationSec / 3600), mins = Math.round((stats.durationSec % 3600) / 60)
   const feed = useMemo<FeedItem[]>(() => [
@@ -65,9 +69,11 @@ export function Month({ t, month, setMonth }: { t: Training; month: string; setM
             </View>
           ))}
           {Array.from({ length: grid.lead }, (_, i) => <View key={`l${i}`} style={{ width: `${100 / 7}%` }} />)}
-          {grid.days.map(d => (
-            <DayCell key={d} date={d} today={d === t.today} future={d > t.today}
-              trained={marks.trained.has(d)} cardio={marks.cardio.has(d)} selected={d === selected} onPress={() => pickDay(d)} />
+          {states.map(d => (
+            <View key={d.date} style={{ width: `${100 / 7}%`, alignItems: 'center', paddingVertical: 2 }}>
+              <DayMark day={Number(d.date.slice(8))} state={d.state} today={d.today} cardio={d.cardio} size={40}
+                label={L.fmtDate(d.date)} selected={d.date === selected} disabled={d.date > t.today} onPress={() => pickDay(d.date)} />
+            </View>
           ))}
         </View>
       </View>
@@ -112,33 +118,6 @@ function MonthStat({ value, label, accent }: { value: string; label: string; acc
     <View style={{ gap: 4 }}>
       <Text variant="num" style={{ fontSize: 38, lineHeight: 36, color: accent ? color.accent : color.text }}>{value}</Text>
       <Text style={{ fontFamily: font.bodySemi, fontSize: 11.5, letterSpacing: 0.9, textTransform: 'uppercase', color: color.muted }}>{label}</Text>
-    </View>
-  )
-}
-
-function DayCell({ date, today, future, trained, cardio, selected, onPress }: {
-  date: string; today: boolean; future: boolean; trained: boolean; cardio: boolean; selected: boolean; onPress: () => void
-}) {
-  const label = [L.fmtDate(date), trained && tr('history.training'), cardio && tr('history.cardio')].filter(Boolean).join(', ')
-  return (
-    <View style={{ width: `${100 / 7}%`, padding: 2.5 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: future, selected }} disabled={future}
-        onPress={() => { platform().signals.haptic('tap'); onPress() }}
-        style={({ pressed }) => ({
-          aspectRatio: 1, borderRadius: radius.md, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center',
-          backgroundColor: future ? 'transparent' : trained ? color.accent : 'rgba(255,255,255,0.04)',
-          borderWidth: today ? 2 : future ? 0 : 1,
-          borderColor: today ? (trained ? color.onAccent : color.text) : trained ? 'transparent' : 'rgba(255,255,255,0.06)',
-          // ausgewählter Tag: Volt-Ring außen (auch auf Trainingstagen sichtbar)
-          boxShadow: selected ? `0 0 0 2px ${color.bg}, 0 0 0 4px ${color.accent}` : today && trained ? `0 0 0 2px ${color.accent}` : trained ? '0 4px 12px rgba(212, 255, 58, 0.18)' : undefined,
-          opacity: future ? 0.35 : 1,
-          transform: [{ scale: pressed ? 0.94 : 1 }],
-        })}>
-        <Text style={{ fontFamily: trained ? font.display : font.displaySemi, fontSize: 17, lineHeight: 19, fontVariant: ['tabular-nums'], color: trained ? color.onAccent : color.muted }}>
-          {Number(date.slice(8))}
-        </Text>
-        {cardio && <View style={{ position: 'absolute', bottom: 5, width: 4, height: 4, borderRadius: 2, backgroundColor: trained ? color.onAccent : color.accent }} />}
-      </Pressable>
     </View>
   )
 }

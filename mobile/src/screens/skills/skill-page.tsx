@@ -14,7 +14,7 @@ import { getLocale, t as tr } from '@lever/core/i18n/index.ts'
 import { platform } from '@lever/core/platform.ts'
 import type { Exercise, Skill } from '@lever/domain/model.ts'
 import { useApp } from '@/state/app'
-import { ask, Button, Card, color, ExerciseMedia, font, hasClip, Icon, Ring, SectionTitle, SheetScreen, Text } from '@/ui'
+import { ask, Button, Card, color, ExerciseMedia, font, hasClip, Icon, SectionTitle, SheetScreen, StageBar, Text } from '@/ui'
 import { blurb } from '@/screens/profile/shared'
 import { Group, stepLine, useGoalToggle } from './shared'
 import { openLadder, ProgressionRow } from './rows'
@@ -43,10 +43,11 @@ export function SkillPage({ id }: { id: string }) {
   const blocked = full && !card.goal
   // der Skill selbst als Figur (z. B. Freier Handstand) – die Stufen darunter zeigen den Weg dorthin
   const showcase = L.skillShowcase(t.ix, sk, hasClip)
-  const pct = Math.round(card.share * 100)
   const single = ladders.length === 1 ? ladders[0].step : null
+  // Stand = die am wenigsten weit fortgeschrittene Ziel-Leiter (bei einer Leiter: diese) – als Stufen-Segmente
+  const lead = ladders.find(x => x.pid === card.lead)?.step ?? single
   // „Stufe 1 von 3“ bei einer Leiter, sonst Prozent über alle Ziel-Leitern
-  const standTitle = card.reached ? tr('skills.reachedTitle') : single ? tr('skills.stageOf', { i: single.index + 1, n: single.total }) : tr('skills.percent', { n: pct })
+  const standTitle = card.reached ? tr('skills.reachedTitle') : single ? tr('skills.stageOf', { i: single.index + 1, n: single.total }) : lead ? tr('skills.stageOf', { i: lead.index + 1, n: lead.total }) : ''
 
   const markReached = async () => {
     const ok = await ask({
@@ -75,18 +76,14 @@ export function SkillPage({ id }: { id: string }) {
         {!card.reached && <Button variant="ghost" icon="checkCircle" title={tr('skills.canDo')} onPress={() => void markReached()} />}
       </View>
       <Card active={card.goal}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}
+        <View style={{ gap: 12 }}
           accessible accessibilityLabel={`${tr('skills.yourStand')}: ${standTitle}${card.goal ? tr('skills.yourGoal') : ''}`}>
-        <Ring size={64} stroke={5} progress={card.reached ? 1 : card.share}>
-          {card.reached
-            ? <Icon name="check" size={22} color={color.accent} weight="bold" />
-            : <Text style={{ fontFamily: font.display, fontSize: 17, color: color.text }}>{tr('skills.percent', { n: pct })}</Text>}
-        </Ring>
-        <View style={{ flex: 1, gap: 3 }}>
-          <Text variant="eyebrow">{tr('skills.yourStand')}{card.goal ? tr('skills.yourGoal') : ''}</Text>
-          <Text variant="title" style={{ fontSize: 22 }}>{standTitle}</Text>
-          {!card.reached && single && <Text variant="small">{tr('skills.nowAt', { name: single.exercise.name })}</Text>}
-        </View>
+          <View style={{ gap: 3 }}>
+            <Text variant="eyebrow">{tr('skills.yourStand')}{card.goal ? tr('skills.yourGoal') : ''}</Text>
+            <Text variant="title" style={{ fontSize: 22 }}>{standTitle}</Text>
+            {!card.reached && lead && <Text variant="small">{tr('skills.nowAt', { name: lead.exercise.name })}</Text>}
+          </View>
+          {lead && <StageBar status={L.stageStatus(t.sessions, lead)} reached={card.reached} hideText />}
         </View>
       </Card>
 

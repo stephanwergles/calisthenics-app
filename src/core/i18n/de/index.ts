@@ -14,5 +14,6 @@ import { logic } from './logic.ts'
 import { challenge } from './challenge.ts'
 import { circuit } from './circuit.ts'
 import { coach } from './coach.ts'
+import { ui } from './ui.ts'
 
-export const messages = { app, common, home, plan, editor, profile, history, skills, training, sheets, onboarding, logic, challenge, circuit, coach }
+export const messages = { app, common, home, plan, editor, profile, history, skills, training, sheets, onboarding, logic, challenge, circuit, coach, ui }
