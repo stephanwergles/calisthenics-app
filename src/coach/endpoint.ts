@@ -12,7 +12,7 @@ import { catalogData } from '../core/data.ts'
 import * as L from '../core/logic.ts'
 import * as C from '../sync/convert'
 import { createLimiter } from '../sync/rateLimit'
-import { anthropicAsk, coachAvailable } from './model'
+import { anthropicAsk, coachAvailable, coachFailure } from './model'
 import { runCoach } from './run'
 
 type Doc = Record<string, unknown>
@@ -76,12 +76,13 @@ export const coachStartHandler: PayloadHandler = async req => {
   jobs.set(id, job)
   const { logger } = req.payload
   const log = (msg: string) => logger.info(msg)
-  void runCoach(anthropicAsk(log), user, body.locale === 'en' ? 'en' : 'de', Date.now, log)
+  const locale = body.locale === 'en' ? 'en' : 'de'
+  void runCoach(anthropicAsk(log), user, locale, Date.now, log)
     .then(result => { job.result = result; job.status = 'done' })
     .catch((e: Error) => {
       // Trainingsdaten gehören nicht ins Log – nur die Fehlermeldung
       logger.error(`Coach fehlgeschlagen: ${e.message}`)
-      job.error = 'Die Auswertung hat nicht geklappt'; job.status = 'error'
+      job.error = coachFailure(e, locale); job.status = 'error'
     })
   return Response.json({ job: id })
 }

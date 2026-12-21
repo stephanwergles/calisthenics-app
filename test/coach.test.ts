@@ -6,7 +6,9 @@ import { readFileSync } from 'node:fs'
 import type { Catalog, ExerciseMeta, Plan, Session, SetLog, Skill, UserState, Weekday } from '../src/domain/model.ts'
 import { checkProposal, clampGoal, parseProposal, proposalSchema, repairProposal, type CoachProposal, type CoachRules } from '../src/domain/coach.ts'
 import { applyCoach, coachBasis, coachBrief, coachRules, coachStale, rulesDays, type CoachUser } from '../src/core/coach.ts'
-import { runCoach, type Ask } from '../src/coach/run.ts'
+import { CoachPlanError, runCoach, type Ask } from '../src/coach/run.ts'
+import { CoachModelError, coachFailure } from '../src/coach/model.ts'
+import Anthropic from '@anthropic-ai/sdk'
 import * as C from '../src/sync/convert.ts'
 import * as L from '../src/core/logic.ts'
 
@@ -157,4 +159,17 @@ test('Schema: jedes Objekt ist geschlossen und verlangt alle Felder', () => {
     if (s?.type === 'array') walk(s.items)
   }
   walk(proposalSchema(coachRules(person()) as CoachRules))
+})
+
+test('Fehlermeldung nennt die Ursache, aber nie die Meldung des Anbieters', () => {
+  const api = (status: number, message: string) => Anthropic.APIError.generate(status, { error: { type: 'x', message } }, undefined, new Headers())
+  assert.match(coachFailure(api(400, 'Your credit balance is too low')), /Guthaben/)
+  assert.match(coachFailure(api(401, 'invalid x-api-key geheim')), /Schlüssel/)
+  assert.doesNotMatch(coachFailure(api(400, 'geheim')), /geheim/)
+  assert.match(coachFailure(api(400, 'geheim')), /Code 400/)
+  assert.match(coachFailure(api(529, 'overloaded')), /überlastet/)
+  assert.match(coachFailure(new Anthropic.APIConnectionTimeoutError()), /zu lange/)
+  assert.match(coachFailure(new CoachModelError('x')), /nicht verwendbar/)
+  assert.match(coachFailure(new CoachPlanError('x'), 'en'), /sensible plan/)
+  assert.match(coachFailure(new Error('geheim')), /Fehler auf dem Server$/)
 })

@@ -12,6 +12,9 @@ import { coachSystem, dataBlock, reviewSystem, type CoachLocale } from './prompt
 export interface Turn { role: 'user' | 'assistant'; content: string }
 export type Ask = (o: { system: string; messages: Turn[]; schema: Record<string, unknown>; step: 'plan' | 'review' | 'revise' }) => Promise<unknown>
 
+/** kein Modellfehler: Geräte, Zeit oder Verletzung lassen keinen Plan zu */
+export class CoachPlanError extends Error {}
+
 const weight = (issues: CoachIssue[]) => issues.reduce((n, i) => n + (i.hard ? 10 : 1), 0)
 
 async function review(ask: Ask, data: string, p: CoachProposal): Promise<string[]> {
@@ -51,7 +54,7 @@ export async function runCoach(ask: Ask, user: CoachUser, locale: CoachLocale, n
     source = 'rules'
     done = repairProposal({ ...best, days: rulesDays(user, rules) }, rules)
     // auch das Regelwerk findet nicht genug (z. B. kaum Geräte, Verletzung) – kein Plan ist besser als ein leerer
-    if (!done.ok) throw new Error('Mit diesen Angaben ist kein sinnvoller Plan möglich')
+    if (!done.ok) throw new CoachPlanError('Mit diesen Angaben ist kein sinnvoller Plan möglich')
   }
   const left = checkProposal(done.proposal, rules)
   log(`Coach: ${solved} Punkte überarbeitet, ${done.fixed} repariert, ${left.length} offen, Quelle ${source}`)
