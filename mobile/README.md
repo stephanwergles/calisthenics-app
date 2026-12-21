@@ -18,6 +18,20 @@ npm run typecheck
 - CocoaPods braucht eine UTF-8-Locale (`LANG=en_US.UTF-8`).
 - Expo SDK 58 (Beta, React Native 0.88-rc) – nötig für den Scene-Lebenszyklus des iOS-27-SDK; `.npmrc` setzt `legacy-peer-deps` wegen der RC-Version.
 
+### Browser-Fassung (nur Entwicklung, z. B. Screens für Paraframe)
+
+```bash
+node scripts/web-demo.mts                       # Demo-Daten neu erzeugen (Plan vom Generator, 7 Wochen Training)
+APP_VARIANT=development npx expo start --web    # http://localhost:8081, ?reset lädt die Demo-Daten neu
+```
+
+Läuft ohne Konto und Server mit erfundenen Daten (`src/web-demo.generated.json`, keine echten Daten). Was es nur
+nativ gibt, ersetzen `*.web.ts(x)`-Dateien, die der iOS-Build nie lädt: `platform.web.ts` (localStorage statt SQLite,
+keine Signale), `ui/figure3d.web.tsx` (Standbild statt 3D), `live/*.web.ts` (keine Live Activity),
+`app/(tabs)/_layout.web.tsx` (Tab-Leiste unten wie auf dem iPhone). Große Titel und Glas-Knöpfe zeichnet
+`navigation.tsx` im Browser nach, Icons sind dort Material Symbols (`ui/icon.tsx`), Kontextmenüs fallen weg
+(`ui/menu-link.tsx`). Neue native Module brauchen ggf. eine eigene `.web`-Entsprechung.
+
 ## Veröffentlichen
 
 ```bash

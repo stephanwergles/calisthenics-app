@@ -6,7 +6,7 @@ import * as L from '@lever/core/logic.ts'
 import { t as tr } from '@lever/core/i18n/index.ts'
 import { platform } from '@lever/core/platform.ts'
 import type { Exercise } from '@lever/domain/model.ts'
-import { color, ExerciseStill, font, Icon, Ring, sf, Text } from '@/ui'
+import { color, ExerciseStill, font, Icon, MenuLink, Ring, sf, Text } from '@/ui'
 import { Bar } from './shared'
 
 const pct = (share: number) => Math.round(share * 100)
@@ -41,8 +41,8 @@ export function SkillRow({ card, full, onToggleGoal }: { card: L.SkillCard; full
     : `${card.stage} · ${card.current}`
   const label = [card.skill.name, card.goal ? tr('skills.goalBadge') : '', card.reached ? tr('skills.reachedBadge') : '', sub, tr('skills.percentLabel', { n: pct(card.share) })].filter(Boolean).join(', ')
   return (
-    <Link href={{ pathname: '/skill/[id]', params: { id: card.skill.id } }} asChild onPress={tapHaptic}>
-      <Link.Trigger>
+    <MenuLink href={{ pathname: '/skill/[id]', params: { id: card.skill.id } }} onPress={tapHaptic} preview
+      menu={<GoalMenu goal={card.goal} full={full} onToggle={onToggleGoal} />}>
         <Tap accessibilityLabel={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingLeft: 16, paddingRight: 14, minHeight: 64 }}>
           <View style={{ flex: 1, gap: 3 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -63,10 +63,7 @@ export function SkillRow({ card, full, onToggleGoal }: { card: L.SkillCard; full
           </View>
           <Icon name="right" size={13} color={color.muted} />
         </Tap>
-      </Link.Trigger>
-      <Link.Preview />
-      <GoalMenu goal={card.goal} full={full} onToggle={onToggleGoal} />
-    </Link>
+    </MenuLink>
   )
 }
 
@@ -77,8 +74,8 @@ export function GoalCard({ id, name, share, stage, current, onRemove }: {
   // erreichtes Ziel bleibt (weiter verfeinern), ist aber als erreicht erkennbar
   const reached = share >= 1
   return (
-    <Link href={{ pathname: '/skill/[id]', params: { id } }} asChild onPress={tapHaptic}>
-      <Link.Trigger>
+    <MenuLink href={{ pathname: '/skill/[id]', params: { id } }} onPress={tapHaptic} preview
+      menu={<GoalMenu goal full onToggle={onRemove} />}>
         <Pressable accessibilityRole="button" accessibilityLabel={`${name}, ${tr('skills.percentLabel', { n: pct(share) })}, ${stage} · ${current}`}
           style={{
             flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 20, borderCurve: 'continuous',
@@ -95,10 +92,7 @@ export function GoalCard({ id, name, share, stage, current, onRemove }: {
           </View>
           <Icon name="right" size={13} color={color.muted} />
         </Pressable>
-      </Link.Trigger>
-      <Link.Preview />
-      <GoalMenu goal full onToggle={onRemove} />
-    </Link>
+    </MenuLink>
   )
 }
 

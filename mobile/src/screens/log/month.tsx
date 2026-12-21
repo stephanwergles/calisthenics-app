@@ -10,7 +10,7 @@ import { getLocale, intl, t as tr, tn } from '@lever/core/i18n/index.ts'
 import type { Activity, Session } from '@lever/domain/model.ts'
 import { platform } from '@lever/core/platform.ts'
 import type { Training } from '@lever/core/useTraining.ts'
-import { activityIcon, Button, color, font, Icon, radius, Text } from '@/ui'
+import { activityIcon, Button, color, font, Icon, MenuLink, radius, Text } from '@/ui'
 import { dayHref, type DayItem } from './params'
 import { confirmRemoveActivity, confirmRemoveSession } from './actions'
 
@@ -173,8 +173,15 @@ function FeedRow({ t, f }: { t: Training; f: FeedItem }) {
   const remove = () => f.kind === 'activity' ? void confirmRemoveActivity(t, f.a) : void confirmRemoveSession(t, f.s)
 
   return (
-    <Link href={dayHref(item)} asChild onPress={() => platform().signals.haptic('tap')}>
-      <Link.Trigger>
+    <MenuLink href={dayHref(item)} onPress={() => platform().signals.haptic('tap')} menu={
+      <Link.Menu>
+        {f.kind === 'activity'
+          ? <Link.MenuAction icon="pencil" onPress={() => router.push({ pathname: '/activity', params: { date: f.date, id: f.id } })}>{tr('history.editActivity')}</Link.MenuAction>
+          : null}
+        <Link.MenuAction icon="trash" destructive onPress={remove}>
+          {f.kind === 'activity' ? tr('history.deleteActivity') : tr('history.deleteSession')}
+        </Link.MenuAction>
+      </Link.Menu>}>
         <Pressable accessibilityRole="button" accessibilityLabel={label}
           // fester Style: Link.Trigger (asChild) reicht keine Style-Funktion durch
           style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 54, paddingVertical: 9, paddingHorizontal: 14 }}>
@@ -189,15 +196,6 @@ function FeedRow({ t, f }: { t: Training; f: FeedItem }) {
           {note && <Icon name="note" size={15} color={color.accent} />}
           <Icon name="right" size={14} color={color.muted} />
         </Pressable>
-      </Link.Trigger>
-      <Link.Menu>
-        {f.kind === 'activity'
-          ? <Link.MenuAction icon="pencil" onPress={() => router.push({ pathname: '/activity', params: { date: f.date, id: f.id } })}>{tr('history.editActivity')}</Link.MenuAction>
-          : null}
-        <Link.MenuAction icon="trash" destructive onPress={remove}>
-          {f.kind === 'activity' ? tr('history.deleteActivity') : tr('history.deleteSession')}
-        </Link.MenuAction>
-      </Link.Menu>
-    </Link>
+    </MenuLink>
   )
 }

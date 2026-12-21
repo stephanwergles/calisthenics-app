@@ -2,7 +2,7 @@
    diese Namen – das Set bleibt an einer Stelle austauschbar. Rein dekorativ: das Label trägt der
    Button bzw. die Zeile (accessibilityLabel). */
 import { SymbolView, type SymbolWeight } from 'expo-symbols'
-import type { ColorValue } from 'react-native'
+import { Text, type ColorValue } from 'react-native'
 import { color as C } from './theme'
 
 const ICONS = {
@@ -71,6 +71,7 @@ const ICONS = {
   medical: { ios: 'cross.case', android: 'medical_services' },
   airplane: { ios: 'airplane', android: 'flight' },
   bed: { ios: 'bed.double', android: 'hotel' },
+  search: { ios: 'magnifyingglass', android: 'search' },
 } as const
 
 export type IconName = keyof typeof ICONS
@@ -79,6 +80,11 @@ export function Icon({ name, size = 20, color = C.text, weight = 'semibold' }: {
   name: IconName; size?: number; color?: ColorValue; weight?: SymbolWeight
 }) {
   const n = ICONS[name]
+  // Browser-Fassung (nur Entwicklung): Material Symbols als Schrift, geladen in platform.web.ts
+  if (process.env.EXPO_OS === 'web') return (
+    <Text aria-hidden style={{ fontFamily: 'Material Symbols Rounded', fontSize: size, lineHeight: size, width: size, height: size, color,
+      textAlign: 'center', overflow: 'hidden', fontWeight: weight === 'bold' || weight === 'heavy' ? '700' : '500' }}>{n.android}</Text>
+  )
   return (
     <SymbolView
       name={{ ios: n.ios as never, android: n.android as never }}
