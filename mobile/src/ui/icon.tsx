@@ -73,6 +73,16 @@ const ICONS = {
   airplane: { ios: 'airplane', android: 'flight' },
   bed: { ios: 'bed.double', android: 'hotel' },
   search: { ios: 'magnifyingglass', android: 'search' },
+  // Profil & Onboarding
+  home: { ios: 'house', android: 'home' },
+  park: { ios: 'tree', android: 'park' },
+  hand: { ios: 'hand.raised', android: 'back_hand' },
+  heart: { ios: 'heart', android: 'favorite' },
+  stethoscope: { ios: 'stethoscope', android: 'stethoscope' },
+  offline: { ios: 'icloud.slash', android: 'cloud_off' },
+  cloudDone: { ios: 'checkmark.icloud', android: 'cloud_done' },
+  rotate3d: { ios: 'rotate.3d', android: '3d_rotation' },
+  mail: { ios: 'envelope', android: 'mail' },
 } as const
 
 export type IconName = keyof typeof ICONS

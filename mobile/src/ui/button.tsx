@@ -28,6 +28,8 @@ const HEIGHT: Record<Size, number> = { sm: 36, md: TAP, lg: 56 }
 export interface ButtonProps {
   title?: string
   icon?: IconName
+  /** Icon hinter dem Text (Pfeil „weiter“) statt davor */
+  iconAfter?: boolean
   variant?: ButtonVariant
   /** Standard: lg (56 pt) für primary, sonst md (44 pt) */
   size?: Size
@@ -44,7 +46,7 @@ export interface ButtonProps {
   haptic?: boolean
 }
 
-export function Button({ title, icon, variant = 'secondary', size: sizeProp, onPress, disabled, busy, block, label, style, haptic = true }: ButtonProps) {
+export function Button({ title, icon, iconAfter, variant = 'secondary', size: sizeProp, onPress, disabled, busy, block, label, style, haptic = true }: ButtonProps) {
   const size: Size = sizeProp ?? (variant === 'primary' ? 'lg' : 'md')
   const h = HEIGHT[size]
   const iconOnly = !title
@@ -73,7 +75,7 @@ export function Button({ title, icon, variant = 'secondary', size: sizeProp, onP
         block ? { alignSelf: 'stretch' } : null,
         style,
       ]}>
-      {busy ? <ActivityIndicator color={fg} /> : icon && !lockedPrimary ? <Icon name={icon} size={size === 'sm' ? 15 : size === 'lg' ? 20 : 18} color={fg} /> : null}
+      {busy ? <ActivityIndicator color={fg} /> : icon && !lockedPrimary && !iconAfter ? <Icon name={icon} size={size === 'sm' ? 15 : size === 'lg' ? 20 : 18} color={fg} /> : null}
       {title ? (
         <Text
           numberOfLines={1}
@@ -83,6 +85,7 @@ export function Button({ title, icon, variant = 'secondary', size: sizeProp, onP
           {title}
         </Text>
       ) : null}
+      {!busy && icon && !lockedPrimary && iconAfter ? <Icon name={icon} size={size === 'sm' ? 15 : size === 'lg' ? 20 : 18} color={fg} /> : null}
     </Pressable>
   )
 }

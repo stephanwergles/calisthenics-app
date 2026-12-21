@@ -1,10 +1,11 @@
 /* Automatisch geöffnete Bereiche (Web: ConsentGate, Onboarding in TrainingApp):
-   1. Gesundheits-Hinweis beim ersten Start (/consent, nicht wegwischbar) – auch vor der Anmeldung
    (Die Anmeldung selbst ist kein Gate, sondern der Auth-Wrapper im Root-Layout: ohne Konto gibt es
    nur /signin, alle anderen Routen sind per Stack.Protected gesperrt.)
-   2. Einwilligung Gesundheitsdaten, wenn angemeldet und sie fehlt (/consent?kind=health, „Später“
+   1. Einwilligung Gesundheitsdaten, wenn angemeldet und sie fehlt (/consent?kind=health, „Später“
       gilt bis zum nächsten App-Start)
-   3. danach Onboarding bei frischer Installation (Bedingung needsOnboarding)
+   2. Onboarding bei frischem Konto (Bedingung needsOnboarding) – es enthält den Gesundheits-Hinweis
+   3. sonst Gesundheits-Hinweis, falls noch nicht bestätigt (/consent, nicht wegwischbar) – bestehende
+      Konten, neue Fassung oder Onboarding ohne „Plan erstellen“ beendet
    4. läuft beim Start eine Session (App mitten im Training beendet) → direkt zurück ins Training
    Jede Route öffnet sich höchstens einmal pro App-Start, sobald die Navigation bereit ist und
    gerade kein anderer dieser Bereiche offen ist. */
@@ -42,17 +43,17 @@ export function Gates() {
   const resume = useRef<boolean | null>(null)
   if (t.loaded && resume.current === null) resume.current = !!t.active
   const signedIn = useSignedIn()
-  const disclaimer = t.consent.disclaimer !== DISCLAIMER_VERSION
-  const health = !disclaimer && !!t.sync.account && t.consent.health !== HEALTH_CONSENT_VERSION && !later
   const onboarding = signedIn && needsOnboarding(t)
+  const disclaimer = signedIn && !onboarding && t.consent.disclaimer !== DISCLAIMER_VERSION
+  const health = !!t.sync.account && t.consent.health !== HEALTH_CONSENT_VERSION && !later
   const busy = path.startsWith('/consent') || path.startsWith('/onboarding')
 
   useEffect(() => {
     if (!ready || busy) return
-    const want: [string, Href] | null = disclaimer ? ['disclaimer', '/consent']
-      : !signedIn ? null
+    const want: [string, Href] | null = !signedIn ? null
       : health ? ['health', '/consent?kind=health' as Href]
       : onboarding ? ['onboarding', '/onboarding']
+      : disclaimer ? ['disclaimer', '/consent']
       : resume.current && t.active ? ['training', '/training']
       : null
     if (!want || opened.current.has(want[0])) return

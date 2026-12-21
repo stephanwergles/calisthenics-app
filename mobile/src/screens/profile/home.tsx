@@ -1,6 +1,7 @@
-/* Profil: Statistik, gruppierte Listen wie die iOS-Einstellungen (Training, App, Konto & Sync,
-   Daten, Hilfe, Rechtliches), unten Wortmarke + Version. Einzelne Bereiche als Push-Seiten.
-   (Web: ProfileSheet, DataView) */
+/* Profil: persönliche Zeile, „Insgesamt“ (antippbar → Log), drei Gruppen wie die iOS-Einstellungen
+   (Grundlage für deinen Plan · Konto & Daten · App) plus Rechtliches, unten Wortmarke + Version.
+   Graue Icons; Volt nur, wo gerade eine Handlung wartet (offene Einstufung, neuer Planvorschlag).
+   Kein Sync-Knopf und kein „Konto löschen“ hier – beides steht im Konto. (Web: ProfileSheet, DataView) */
 import { useState } from 'react'
 import { View } from 'react-native'
 import { router, type Href } from 'expo-router'
@@ -9,24 +10,29 @@ import * as Sharing from 'expo-sharing'
 import { File, Paths } from 'expo-file-system'
 import { HEALTH_CONSENT } from '@lever/core/consent.ts'
 import * as L from '@lever/core/logic.ts'
-import { t as tr } from '@lever/core/i18n/index.ts'
+import { t as tr, tn } from '@lever/core/i18n/index.ts'
 import { toast } from '@lever/core/toast.ts'
-import { ask, Button, Card, color, font, ListGroup, SheetScreen, Text, Wordmark } from '@/ui'
+import { ask, Button, Card, color, font, Icon, ListGroup, SheetScreen, Text, Wordmark, type ListRowProps } from '@/ui'
 import { CloseButton } from '@/navigation'
 import { useApp } from '@/state/app'
-import { confirmDeleteAccount, openPrivacy } from './account'
+import { openPrivacy } from './account'
 import { GroupLabel } from './parts'
-import { APP_VERSION, manualSync, profileSummary, syncStatus } from './shared'
+import { APP_VERSION, fmtSync, profileSummary, syncState } from './shared'
 
 const go = (path: string) => () => router.push(path as Href)
+const grey = { iconColor: color.muted }
 
 export function ProfileHome() {
-  const { t, coach, localeChoice } = useApp()
+  const { t, ps, coach, localeChoice } = useApp()
   const s = t.sync
   const sets = t.sessions.reduce((n, x) => n + x.sets.length, 0)
+  const cardio = L.cardioOnly(t.activities).length
   const sum = profileSummary(t)
-  const syncing = s.phase === 'syncing'
   const [dataMsg, setDataMsg] = useState<{ text: string; warn?: boolean } | null>(null)
+  const streak = L.streakWeeks(t.sessions, t.today, t.state.phases)
+  const me = t.sessions.length
+    ? [streak ? tn('profile.home.streak', streak) : null, tn('profile.home.sessions', t.sessions.length)].filter(Boolean).join(' · ')
+    : tr('profile.home.fresh')
 
   const exportJson = async () => {
     try {
@@ -34,17 +40,18 @@ export function ProfileHome() {
       if (file.exists) file.delete()
       file.create()
       file.write(JSON.stringify(t.exportData(), null, 2))
-      await Sharing.shareAsync(file.uri, { mimeType: 'application/json', UTI: 'public.json', dialogTitle: tr('profile.export') })
+      await Sharing.shareAsync(file.uri, { mimeType: 'application/json', UTI: 'public.json', dialogTitle: tr('profile.home.export') })
       toast(tr('common.toast.exported'), 'success')
     } catch (e) { toast(tr('profile.exportFailed', { msg: (e as Error).message }), 'error') }
   }
   const importV1 = async () => {
     try {
+      // der Hinweis zum Ersetzen steht direkt vor der Dateiauswahl
+      if (!await ask({ title: tr('profile.v1.askTitle'), message: `${tr('profile.v1.hint')}\n\n${tr('profile.v1.askMessage')}`, ok: tr('profile.v1.pick') })) return
       const r = await DocumentPicker.getDocumentAsync({ type: 'application/json', copyToCacheDirectory: true })
       if (r.canceled || !r.assets[0]) return
       const v1 = JSON.parse(await new File(r.assets[0].uri).text())
       if (!v1 || typeof v1.log !== 'object') throw new Error(tr('profile.v1.notV1'))
-      if (!await ask({ title: tr('profile.v1.askTitle'), message: tr('profile.v1.askMessage'), ok: tr('common.apply') })) return
       const res = await t.importV1(v1)
       toast(tr('common.toast.imported'), 'success')
       setDataMsg({ text: [
@@ -55,63 +62,83 @@ export function ProfileHome() {
     } catch (e) { setDataMsg({ text: tr('profile.v1.failed', { msg: (e as Error).message }), warn: true }) }
   }
 
+  // „Neuen Plan vorschlagen“: hervorgehoben, sobald sich seit dem letzten Plan etwas geändert hat
+  const pending = ps.suggestion ?? ps.hidden
+  const suggestRow: ListRowProps = !ps.hasGoals
+    ? { title: tr('profile.home.suggest'), subtitle: tr('profile.home.suggestNoGoals'), icon: 'calendar', ...grey, onPress: () => { router.dismissAll(); router.navigate('/skills') } }
+    : pending
+    ? { title: tr('profile.home.suggest'), subtitle: tr('profile.home.suggestReady'), icon: 'calendar', ...grey, trailing: tr('profile.home.suggestLook'), trailingAccent: true,
+        onPress: () => { if (!ps.suggestion) ps.show(); router.push('/suggestion') } }
+    // nichts Neues: zeigt „Dein Plan passt schon.“ mit der Woche
+    : { title: tr('profile.home.suggest'), subtitle: tr('profile.home.suggestNone'), icon: 'calendar', ...grey, onPress: () => router.push('/suggestion') }
+
   return (
     <>
       <CloseButton />
-      <SheetScreen title={tr('profile.title')} sub={s.account ? `${s.account.email} · ${syncStatus(s)}` : tr('profile.localOnly')}>
-        {/* Statistik */}
-        <Card style={{ flexDirection: 'row', justifyContent: 'space-around', paddingVertical: 18 }}>
-          {[[t.sessions.length, tr('profile.stats.sessions')], [sets, tr('profile.stats.sets')], [L.cardioOnly(t.activities).length, tr('profile.stats.cardio')]].map(([v, label]) => (
-            <View key={String(label)} style={{ alignItems: 'center', gap: 2 }} accessible accessibilityLabel={`${v} ${label}`}>
-              <Text variant="num" selectable>{v}</Text>
-              <Text variant="small" style={{ fontFamily: font.bodyBold, textTransform: 'uppercase', letterSpacing: 0.8, fontSize: 12 }}>{label}</Text>
+      <SheetScreen title={tr('profile.title')} sub={me}>
+        {/* Insgesamt – antippbar zum Log */}
+        <Card onPress={() => { router.dismissAll(); router.navigate('/log') }}
+          label={tr('profile.home.progressA11y', { sessions: t.sessions.length, sets, cardio })} style={{ paddingVertical: 14, gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text variant="eyebrow">{tr('profile.home.total')}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Text style={{ fontFamily: font.bodySemi, fontSize: 14, color: color.text }}>{tr('profile.home.progress')}</Text>
+              <Icon name="right" size={12} color={color.muted} />
             </View>
-          ))}
+          </View>
+          <View style={{ flexDirection: 'row' }}>
+            {[[t.sessions.length, tr('profile.stats.sessions')], [sets, tr('profile.stats.sets')], [cardio, tr('profile.stats.cardio')]].map(([v, label]) => (
+              <View key={String(label)} style={{ flex: 1, gap: 0 }}>
+                <Text variant="num" selectable>{v}</Text>
+                <Text variant="small">{label}</Text>
+              </View>
+            ))}
+          </View>
         </Card>
         {!t.persistent && <Text variant="small" style={{ color: color.danger }}>{tr('profile.notPersistent')}</Text>}
 
-        <GroupLabel title={tr('profile.section.training')} />
+        <GroupLabel title={tr('profile.home.basis')} />
         <ListGroup rows={[
-          { title: tr('coach.title'), subtitle: tr('coach.row.sub'), trailing: tr(coach.on ? 'coach.row.on' : 'coach.row.off'), icon: 'bolt', onPress: go('/profile/coach') },
-          { title: tr('profile.row.goals'), subtitle: sum.goals, icon: 'target', onPress: () => { router.dismissAll(); router.navigate('/skills') } },
-          { title: tr('profile.row.equipment'), subtitle: sum.equipment, icon: 'dumbbell', onPress: go('/profile/equipment') },
-          { title: tr('profile.row.days'), subtitle: sum.days, icon: 'calendar', onPress: go('/profile/days') },
-          { title: tr('coach.body.row'), subtitle: sum.body, icon: 'user', onPress: go('/profile/body') },
-          { title: tr('profile.row.assessment'), subtitle: sum.assessment, icon: 'gauge', onPress: go('/profile/assessment') },
+          { title: tr('profile.row.goals'), subtitle: sum.goals, icon: 'target', ...grey, onPress: () => { router.dismissAll(); router.navigate('/skills') } },
+          { title: tr('profile.row.equipment'), subtitle: sum.equipment, subtitleLines: 1, icon: 'dumbbell', ...grey, onPress: go('/profile/equipment') },
+          { title: tr('profile.row.days'), subtitle: sum.days, icon: 'calendar', ...grey, onPress: go('/profile/days') },
+          { title: tr('profile.row.assessment'), subtitle: sum.assessment, icon: 'gauge', ...grey, onPress: go('/profile/assessment'),
+            ...(sum.tested ? {} : { trailing: tr('profile.home.assessNow'), trailingAccent: true }) },
+          { title: tr('coach.body.row'), subtitle: sum.body, icon: 'user', ...grey, onPress: go('/profile/body') },
+          { title: tr('coach.title'), subtitle: tr('coach.row.sub'), trailing: tr(coach.on ? 'coach.row.on' : 'coach.row.off'), icon: 'bolt', ...grey, onPress: go('/profile/coach') },
+          suggestRow,
         ]} />
+        <Text variant="small" style={{ marginLeft: 4 }}>{tr('profile.home.basisHint')}</Text>
 
-        <GroupLabel title={tr('profile.section.app')} />
-        <ListGroup rows={[{ title: tr('profile.row.language'), trailing: tr(`profile.language.${localeChoice}`), icon: 'globe', onPress: go('/profile/language') }]} />
-
-        <GroupLabel title={tr('profile.section.account')} />
-        {s.account ? (
-          <>
-            {s.consentMissing && (
-              <Card>
-                <Text variant="body" style={{ color: color.danger }}>{tr('profile.consentPaused')}</Text>
-                <Button variant="primary" title={HEALTH_CONSENT.ok} onPress={() => void t.acceptHealthConsent().catch(e => toast((e as Error).message, 'error'))} />
-              </Card>
-            )}
-            <ListGroup rows={[{ title: tr('profile.accountRow'), subtitle: `${s.account.email}\n${syncStatus(s)}`, icon: 'user', onPress: go('/profile/account') }]} />
-            <Button icon="sync" title={syncing ? tr('profile.sync.syncing') : tr('profile.syncNow')} busy={syncing} onPress={() => void manualSync(t)} />
-          </>
-        ) : (
-          <ListGroup rows={[{ title: tr('profile.signInRow'), subtitle: tr('profile.signInRowSub'), icon: 'user', onPress: go('/profile/account') }]} />
+        <GroupLabel title={tr('profile.home.accountData')} />
+        {s.account && s.consentMissing && (
+          <Card>
+            <Text variant="body" style={{ color: color.danger }}>{tr('profile.consentPaused')}</Text>
+            <Button variant="primary" title={HEALTH_CONSENT.ok} onPress={() => void t.acceptHealthConsent().catch(e => toast((e as Error).message, 'error'))} />
+          </Card>
         )}
-
-        <GroupLabel title={tr('profile.section.data')} />
         <ListGroup rows={[
-          { title: tr('profile.export'), icon: 'share', onPress: () => void exportJson() },
-          { title: tr('profile.importV1'), subtitle: tr('profile.v1.hint'), icon: 'import', onPress: () => void importV1() },
+          s.account
+            ? { title: tr('profile.accountRow'), subtitle: `${s.account.email}\n${tr('profile.home.accountStatus', { status: tr(`profile.konto.state.${syncState(s)}`), when: fmtSync(s.lastSync) })}`,
+                icon: 'user', ...grey, onPress: go('/profile/account') }
+            : { title: tr('profile.signInRow'), subtitle: tr('profile.signInRowSub'), icon: 'user', ...grey, onPress: go('/profile/account') },
+          // sofortige Aktionen: ohne Chevron
+          { title: tr('profile.home.export'), subtitle: tr('profile.home.exportSub'), icon: 'share', ...grey, accessory: false, onPress: () => void exportJson() },
+          { title: tr('profile.home.import'), icon: 'import', ...grey, accessory: false, onPress: () => void importV1() },
         ]} />
         {dataMsg && <Text variant="small" accessibilityLiveRegion="polite" style={{ color: dataMsg.warn ? color.danger : color.muted, marginLeft: 4 }}>{dataMsg.text}</Text>}
 
-        <GroupLabel title={tr('profile.section.help')} />
-        <ListGroup rows={[{ title: tr('profile.feedbackRow.title'), subtitle: tr('profile.feedbackRow.sub'), icon: 'feedback', onPress: go('/profile/feedback') }]} />
+        <GroupLabel title={tr('profile.home.app')} />
+        <ListGroup rows={[
+          { title: tr('profile.row.language'), trailing: tr(`profile.language.${localeChoice}`), icon: 'globe', ...grey, onPress: go('/profile/language') },
+          { title: tr('profile.feedbackRow.title'), icon: 'feedback', ...grey, onPress: go('/profile/feedback') },
+        ]} />
 
-        <GroupLabel title={tr('profile.section.legal')} />
-        <ListGroup rows={[{ title: tr('common.privacy'), icon: 'privacy', onPress: openPrivacy }]} />
-        {s.account && <ListGroup rows={[{ title: tr('profile.deleteAccount'), icon: 'trash', danger: true, onPress: () => void confirmDeleteAccount(t) }]} />}
+        <GroupLabel title={tr('profile.home.legal')} />
+        <ListGroup rows={[
+          { title: tr('profile.home.notice'), icon: 'stethoscope', ...grey, onPress: go('/profile/notice') },
+          { title: tr('common.privacy'), icon: 'privacy', ...grey, onPress: openPrivacy },
+        ]} />
 
         {/* Marke und Version – Erkennungszeichen, welcher Stand läuft */}
         <View style={{ alignItems: 'center', gap: 8, marginTop: 28 }} accessible accessibilityLabel={`Lever ${tr('profile.footer', { v: APP_VERSION })}`}>

@@ -849,3 +849,57 @@ test('Formate: Dauer ohne Sekunden, Zahl mit Einheit, Datum als Eyebrow und Spal
   assert.deepEqual(L.REP_RANGES.map(r => r.title), ['0', '1–3', '4–7', '8–12', '13+'])
   assert.deepEqual([0, 3, 4, 12, 30].map(L.repRangeOf), ['0', '1-3', '4-7', '8-12', '13+'])
 })
+
+test('Onboarding: Schwierigkeit und Gerät je Skill, Ausrüstung, Kurztest-Bereiche, Tage, Planwoche', async () => {
+  const { placement } = await import('../src/domain/assessment.ts')
+  const read = (f: string) => JSON.parse(readFileSync(new URL(`../src/seed/${f}`, import.meta.url), 'utf8'))
+  const skills = read('skills.json').skills as import('../src/domain/model.ts').Skill[]
+  const meta = read('exercise-meta.json').exercises
+  const A = read('assessment.json')
+  const sk = (id: string) => skills.find(s => s.id === id)!
+  // Schwierigkeit ohne eigenen Stand, Gerät aus der Übung, die den Skill zeigt
+  assert.equal(L.skillLevel(ix, sk('handstand'), meta), 'beginner')
+  assert.equal(L.skillLevel(ix, sk('muscle-up'), meta), 'intermediate')
+  assert.equal(L.skillLevel(ix, sk('straddle-planche'), meta), 'advanced')
+  assert.deepEqual(L.skillGear(ix, sk('muscle-up'), meta), ['bar'])
+  assert.deepEqual(L.skillGear(ix, sk('weighted-pull-up'), meta), ['bar', 'weight'])
+  assert.deepEqual(L.skillGear(ix, sk('handstand'), meta), [], 'ohne Gerät')
+  // „Typische Geräte anhaken“ ergänzt, Reihenfolge wie die Gruppen
+  const p = { goals: [], equipment: ['band' as const], days: [], minutes: 60 }
+  assert.deepEqual(L.withGear(p, L.GEAR_PRESETS.home, true).equipment, ['bar', 'parallettes', 'band'])
+  assert.deepEqual(L.withGear(p, ['band'], false).equipment, [])
+  // Kurztest: passend zu Ziel und Geräten oben, Rest unter „Weitere Übungen“, nichts ohne Gerät
+  const st: UserState = { current: {}, paused: [], profile: { goals: ['muscle-up'], equipment: ['bar', 'dip-bars'], days: [], minutes: 60 } }
+  const q = L.quickTests(ix, st, A.tests, A.rules, skills, meta)
+  assert.ok(q.main.some(x => x.id === 'pull-ups') && q.main.some(x => x.id === 'dips'))
+  assert.ok(!q.main.some(x => x.id === 'pistol') && q.more.some(x => x.id === 'pistol'))
+  const noBar = L.quickTests(ix, { ...st, profile: { ...st.profile!, equipment: [] } }, A.tests, A.rules, skills, meta)
+  assert.ok(![...noBar.main, ...noBar.more].some(x => x.id === 'pull-ups'), 'ohne Stange keine Klimmzüge')
+  // Bereich → untere Grenze → vorhandene Einstufung: „1–3“ Klimmzüge = Stufe 2 (mit Band)
+  const pull = q.main.find(x => x.id === 'pull-ups')!
+  assert.equal(pull.kind, 'reps')
+  assert.deepEqual(pull.options.map(o => o.value), [0, 1, 4, 8, 13])
+  assert.equal(placement(A, catalog, { 'pull-ups': pull.options[1].value })['pull-up'], 1)
+  assert.equal(L.quickAnswerOf(pull, 5), '4-7')
+  assert.equal(L.quickAnswerOf(pull, undefined), null)
+  const all = [...q.main, ...q.more]
+  const lsit = all.find(x => x.id === 'l-sit')!
+  assert.equal(lsit.kind, 'hold')
+  assert.deepEqual(lsit.options.map(o => o.title), ['Noch nicht', 'Knie angezogen', 'Ein Bein gestreckt', 'Beide gestreckt'])
+  assert.equal(placement(A, catalog, { 'l-sit': lsit.options[3].value })['l-sit'], 2, 'beide Beine gestreckt → Stufe 3')
+  assert.equal(all.find(x => x.id === 'pistol')!.options[0].title, 'Noch nicht')
+  assert.equal(all.find(x => x.id === 'handstand')!.kind, 'seconds')
+  // Tage: Nachbartage auch über das Wochenende, gleichmäßige Verteilung
+  assert.deepEqual(L.backToBack(['mon', 'wed', 'sun']), [['sun', 'mon']])
+  assert.deepEqual(L.backToBack(['mon', 'wed', 'fri']), [])
+  assert.deepEqual(L.spreadDays(3), ['mon', 'wed', 'fri'])
+  assert.equal(L.joinList(['Muscle-up', 'Handstand', 'L-Sit']), 'Muscle-up, Handstand und L-Sit')
+  assert.equal(L.joinList(['Muscle-up']), 'Muscle-up')
+  const hs: UserState = { current: {}, paused: [], profile: { goals: ['handstand'], equipment: [], days: [], minutes: 60 } }
+  assert.equal(L.themeFocus(ix, hs, skills, { regions: ['push', 'core'] }), 'Handstand · Drücken · Rumpf')
+  assert.equal(L.themeFocus(ix, hs, skills, { regions: ['legs', 'core'] }), 'Beine · Rumpf')
+  // Planwoche: Tageszeilen mit Übungen und Dauer inkl. Aufwärmen
+  const week = L.planWeek(ix, state, L.planForDays(catalog, ['mon', 'wed', 'fri']), skills)
+  assert.deepEqual(week.map(d => d.day), ['mon', 'wed', 'fri'])
+  assert.ok(week.every(d => d.exercises.length > 0 && d.minutes > 10 && d.minutes % 5 === 0 && d.focus))
+})
