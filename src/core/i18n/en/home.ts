@@ -71,4 +71,15 @@ export const home: Shape<typeof de> = {
   backToRest: 'Rest day after all',
   bannerFree: 'Nothing planned',
   restPick: 'Train anyway – pick a workout',
+  /* Redesign */
+  today: 'Today',
+  metaSpan: 'approx. {span}',
+  more: '+{n}',
+  exercisesRow: 'Exercises: {list}',
+  swapWorkout: 'Swap workout',
+  skillToday: 'Up today',
+  skillAgain: 'Next on {day}',
+  challengeBest: 'Best {value}',
+  challengeTry: 'Test your max',
+  noPlan: 'No plan yet.',
 }

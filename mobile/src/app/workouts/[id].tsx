@@ -1,21 +1,26 @@
-/* Workout bearbeiten: Übungen (Tipp → Sätze/Reihenfolge), Übung hinzufügen, Wochentage,
-   Umbenennen, Löschen. id = „new“: erst den Namen, dann weiter in den Editor des neuen Workouts.
-   (Web: PlanEditor → WorkoutEditor, NameSheet) */
+/* Workout: Eyebrow „Heute“ bzw. die Plantage, Name, Schwerpunkt, „11 Übungen · 33 Sätze · ca. 1 h 30 min“.
+   Übungen nummeriert in Blöcken (Skill zuerst, nur Anzeige), Ziel rechts groß, Stufen-Segmente; „Bearbeiten“
+   neben „Übungen“ (dann Tipp auf eine Übung → Sätze/Reihenfolge), ein „Hinzufügen“ (Übung oder Runden-Block),
+   Tage-Wähler „Im Plan am“. Umbenennen und Löschen im ⋯-Menü. Änderungen nur über t.editPlan, Löschen =
+   archived. id = „new“: erst den Namen, dann weiter in das neue Workout. */
 import { useState } from 'react'
 import { View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import type { Weekday, Workout } from '@lever/domain/model.ts'
 import * as L from '@lever/core/logic.ts'
+import { catalogData } from '@lever/core/data.ts'
 import { t as tr, tn } from '@lever/core/i18n/index.ts'
 import { toast } from '@lever/core/toast.ts'
 import { useApp } from '@/state/app'
-import { ask, Button, ButtonRow, DayPicker, SheetScreen, Text } from '@/ui'
-import { DAY_NAME, ModalToolbar, NameForm, Rows, Section, useIsFirst } from '@/screens/plan/parts'
-import { workoutSize } from '@/screens/plan/workouts'
+import { Button, color, DayPicker, EmptyLine, ExerciseStill, font, radius, Segments, SheetScreen, Text } from '@/ui'
+import { ModalToolbar, NameForm, useIsFirst } from '@/screens/plan/parts'
+import { BlockHead, Head, Line, RowGroup, TargetText } from '@/screens/plan/rows'
+import { dayItems, deleteWorkout, lineOf, renameWorkout, setWorkoutDay } from '@/screens/plan/workouts'
 
 export default function WorkoutScreen() {
   const { t } = useApp()
-  const { id, view } = useLocalSearchParams<{ id: string; view?: string }>()
+  // view (aus dem Start-Flow) bleibt nur aus Kompatibilität: bearbeitet wird immer erst nach „Bearbeiten“
+  const { id } = useLocalSearchParams<{ id: string; view?: string }>()
   const first = useIsFirst()
   if (id === 'new') {
     return (
@@ -33,13 +38,13 @@ export default function WorkoutScreen() {
   }
   const w = t.ix.workouts.get(id)
   if (!w || w.archived) return <><ModalToolbar close={first} /><SheetScreen title={tr('editor.myWorkouts')} /></>
-  return <Editor w={w} first={first} view={view === '1'} />
+  return <Editor w={w} first={first} />
 }
 
-/** view: aus dem Start-Flow (Home) geöffnet – nur ansehen und starten; Bearbeiten über das Menü */
-function Editor({ w, first, view }: { w: Workout; first: boolean; view: boolean }) {
+/** Ansicht und Bearbeitung eines Workouts */
+function Editor({ w, first }: { w: Workout; first: boolean }) {
   const { t, startWorkout } = useApp()
-  const [editing, setEditing] = useState(!view)
+  const [editing, setEditing] = useState(false)
   // heute schon erledigt (und nicht mehr laufend): Zusammenfassung statt erneut starten
   const todayId = L.latestSessionId(t.sessions, t.today, w.id).id
   const todayS = L.live(t.sessions.find(s => s.id === todayId))
@@ -55,85 +60,100 @@ function Editor({ w, first, view }: { w: Workout; first: boolean; view: boolean 
     router.dismissTo('/')
     startWorkout(w.id, again)
   }
-  const weekplan = t.ix.catalog.weekplan
-  const other = (d: Weekday) => (weekplan[d] && weekplan[d] !== w.id ? t.ix.workouts.get(weekplan[d]!)?.name : undefined)
-  // belegten Tag nicht stillschweigend überschreiben
-  const setDay = async (d: Weekday, on: boolean) => {
-    const old = on ? other(d) : undefined
-    if (old && !await ask({ title: tr('editor.replaceDayTitle', { day: DAY_NAME[d] }), message: tr('editor.replaceDayMsg', { old, name: w.name }), ok: tr('editor.replaceDayOk') })) return
-    t.editPlan(p => L.withDay(p, d, on ? w.id : undefined))
-  }
-  const slots = w.slots.flatMap(sl => {
-    if (!t.ix.progressions.has(sl.progression)) return []
-    const step = L.slotStep(t.ix, t.state, sl)
-    return [{ sl, step, sets: sl.sets ?? step.target.sets }]
-  })
-
-  const rename = () => router.push({ pathname: '/workouts/name', params: { id: w.id } })
-  const remove = async () => {
-    if (L.workoutsInWeekOrder(t.ix).length <= 1) {
-      await ask({ title: tr('editor.lastTitle'), message: tr('editor.lastMessage'), ok: tr('editor.ok') })
-      return
-    }
-    if (!await ask({ title: tr('editor.deleteTitle', { name: w.name }), message: tr('editor.deleteMessage'), ok: tr('editor.delete'), destructive: true })) return
-    // erst zurück, dann löschen – sonst zeigt die Seite kurz ein leeres Workout
-    router.back()
-    t.editPlan(p => L.withoutWorkout(p, w.id))
-  }
+  const skills = catalogData(t.ix.catalog).skills
+  const goals = L.profileOf(t.ix, t.state).goals
+  const blocks = L.workoutBlocks(t.ix, t.state, w, skills, goals)
+  const count = blocks.reduce((n, b) => n + b.slots.length, 0)
+  const sets = blocks.reduce((n, b) => n + b.sets, 0)
+  const minutes = L.estimateMinutes(t.sessions, w.id)
+  const days = L.plannedDays(t.ix, w.id)
+  const isToday = !t.restDay && t.workout === w.id
+  const eyebrow = isToday ? tr('editor.today') : days.map(d => L.WEEKDAY_LONG[d]).join(' · ')
+  const circuits = L.circuitsOf(w)
+  const size = [count || !circuits.length ? `${tn('home.meta.exercises', count)} · ${tn('home.meta.sets', sets)}` : null, ...circuits.map(L.fmtCircuitRule)].filter(Boolean).join(' · ')
+  const openSlot = (pid: string) => (editing
+    ? router.push({ pathname: '/workouts/slot', params: { id: w.id, pid } })
+    : router.push({ pathname: '/progression/[pid]', params: { pid } }))
 
   return (
     <>
       <ModalToolbar close={first} menuLabel={tr('editor.more')} menu={[
-        ...(editing ? [] : [{ title: tr('editor.edit'), icon: 'adjust' as const, onPress: () => setEditing(true) }]),
-        { title: tr('editor.rename'), icon: 'edit', onPress: rename },
-        { title: tr('editor.delete'), icon: 'trash', destructive: true, onPress: () => void remove() },
+        { title: tr('editor.rename'), icon: 'edit', onPress: () => renameWorkout(w) },
+        // erst zurück, dann löschen – sonst zeigt die Seite kurz ein leeres Workout
+        { title: tr('editor.delete'), icon: 'trash', destructive: true, onPress: () => void deleteWorkout(t, w, () => router.back()) },
       ]} />
-      <SheetScreen title={w.name} sub={[w.focus, workoutSize(w)].filter(Boolean).join(' · ')}
+      <SheetScreen
         footer={doneToday
           ? <View style={{ gap: 10 }}>
-            <Button variant="primary" size="lg" icon="play" disabled={busy} title={tr('home.ctaAgain')} onPress={() => start(true)} />
+            <Button variant="primary" icon="play" disabled={busy} title={tr('home.ctaAgain')} onPress={() => start(true)} />
             <Button variant="secondary" icon="trophy" title={tr('editor.doneToday')} onPress={summary} />
           </View>
-          : slots.length > 0 || L.circuitsOf(w).length > 0 ? <Button variant="primary" size="lg" icon="play" disabled={busy}
+          : count > 0 || circuits.length > 0 ? <Button variant="primary" icon="play" disabled={busy}
             title={t.active?.workout === w.id ? tr('home.ctaActive') : tr('editor.startNow')} onPress={() => start()} /> : undefined}>
-        <Section title={tr('editor.exercisesHead')} />
-        {editing && <Text variant="small">{tr('editor.exercisesHint')}</Text>}
-        {!slots.length && <Text variant="muted">{tr('editor.empty')}</Text>}
-        {slots.length > 0 && <Rows rows={slots.map(({ sl, step, sets }) => ({
-          key: sl.progression, title: step.exercise.name, exercise: step.exercise,
-          subtitle: `${tn('editor.setsN', sets)} à ${step.target.label.replace(/^\d+\s*×\s*/, '')} · ${step.fixed ? tr('editor.fixed') : tr('editor.stage', { stage: step.index + 1, total: step.total })}`,
-          onPress: editing ? () => router.push({ pathname: '/workouts/slot', params: { id: w.id, pid: sl.progression } }) : undefined,
-        }))} />}
-        {editing && <Button icon="plus" title={tr('editor.addExercise')} onPress={() => router.push({ pathname: '/workouts/add', params: { id: w.id } })} />}
-
-        {/* Runden-Blöcke (z. B. Cindy): feste Übungen, unabhängig von den Leiterstufen */}
-        {(editing || L.circuitsOf(w).length > 0) && <Section title={tr('editor.circuits')} />}
-        {editing && <Text variant="small">{tr('editor.circuitsHint')}</Text>}
-        {L.circuitsOf(w).length > 0 && <Rows rows={L.circuitsOf(w).map(c => ({
-          key: c.id, title: L.fmtCircuitRule(c), icon: 'sync' as const, iconTile: true,
-          subtitle: L.fmtCircuitItems(t.ix, c),
-          onPress: editing ? () => router.push({ pathname: '/workouts/circuit', params: { id: w.id, cid: c.id } }) : undefined,
-        }))} />}
-        {editing && <Button icon="plus" title={tr('editor.addCircuit')} onPress={() => router.push({ pathname: '/workouts/circuit', params: { id: w.id, cid: 'new' } })} />}
-        {!editing && <Button variant="ghost" icon="adjust" title={tr('editor.edit')} onPress={() => setEditing(true)} />}
-
-        {editing && <>
-        <Section title={tr('editor.weekdays')} />
-        <DayPicker onToggle={(d, on) => void setDay(d as Weekday, on)} items={L.WEEK_ORDER.map(d => ({
-          id: d, short: L.WEEKDAY_SHORT[d], long: DAY_NAME[d], on: weekplan[d] === w.id,
-          taken: !!other(d), hint: other(d) ? tr('editor.instead', { name: other(d)! }) : undefined,
-        }))} />
-        <Text variant="small">{L.WEEK_ORDER.some(d => weekplan[d] !== w.id && other(d))
-          ? tr('editor.takenHint', { list: L.WEEK_ORDER.filter(d => weekplan[d] !== w.id && other(d)).map(d => `${L.WEEKDAY_SHORT[d]} ${other(d)}`).join(' · ') })
-          : tr('editor.weekdaysHint')}</Text>
-
-        <View style={{ marginTop: 16 }}>
-          <ButtonRow>
-            <Button style={{ flex: 1 }} icon="edit" title={tr('editor.rename')} onPress={rename} />
-            <Button style={{ flex: 1 }} variant="danger" icon="trash" title={tr('editor.delete')} onPress={() => void remove()} />
-          </ButtonRow>
+        {/* Kopf: wann, was, wie lange (Dauer am hellsten) */}
+        <View style={{ gap: 4, marginBottom: 8 }}>
+          {eyebrow ? <Text variant="eyebrow">{eyebrow}</Text> : null}
+          <Text variant="display" accessibilityRole="header" style={{ fontSize: 34, lineHeight: 36 }}>{w.name}</Text>
+          <Text variant="muted">{lineOf(t, w)}</Text>
+          <Text variant="muted">
+            {size}
+            {minutes ? <Text variant="muted" style={{ fontFamily: font.bodyBold, color: color.text }}>{` · ${tr('editor.span', { span: L.fmtSpan(minutes * 60) })}`}</Text> : null}
+          </Text>
         </View>
-        </>}
+
+        <Head first title={tr('editor.exercisesTitle')}
+          right={count > 0 || circuits.length > 0 ? <Button size="sm" variant={editing ? 'outline' : 'secondary'} title={editing ? tr('editor.editDone') : tr('editor.edit')} onPress={() => setEditing(e => !e)} /> : undefined} />
+        {editing && <Text variant="small">{tr('editor.exercisesHint')}</Text>}
+        {!count && !circuits.length && <EmptyLine text={tr('editor.empty')} />}
+        {blocks.map(b => (
+          <View key={b.id} style={{ gap: 8 }}>
+            <BlockHead title={b.label} right={tn('editor.setsN', b.sets)} />
+            <RowGroup inset={16}>
+              {b.slots.map(({ slot, step, sets: n, n: no }) => {
+                const st = L.stageStatus(t.sessions, step)
+                const target = L.targetParts(step.target, step.exercise, n)
+                return (
+                  <Line key={slot.progression} title={step.exercise.name} onPress={() => openSlot(slot.progression)} minHeight={76}
+                    label={[tr('editor.number', { n: no }), step.exercise.name, `${target.main} ${target.unit}`, target.perSide ? tr('plan.perSide') : null,
+                      step.fixed ? tr('editor.fixed') : step.total > 1 ? st.label : null, st.accent ? st.detail : null].filter(Boolean).join(', ')}
+                    leading={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      <Text style={{ width: 20, textAlign: 'center', fontFamily: font.display, fontSize: 17, color: color.muted, fontVariant: ['tabular-nums'] }}>{no}</Text>
+                      <ExerciseStill exercise={step.exercise} size={22} style={{ width: 52, height: 52, borderRadius: radius.lg, borderCurve: 'continuous', backgroundColor: color.card2 }} />
+                    </View>}
+                    below={step.fixed ? <Text variant="small">{tr('editor.fixed')}</Text>
+                      : step.total > 1 ? <View style={{ gap: 2, marginTop: 4 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <Segments total={step.total} done={step.index} height={4} gap={3} style={{ width: Math.min(64, step.total * 13) }} />
+                          <Text variant="small">{st.label}</Text>
+                        </View>
+                        {st.accent && st.detail ? <Text variant="small" style={{ fontFamily: font.bodySemi, color: color.accent }}>{st.detail}</Text> : null}
+                      </View> : undefined}
+                    right={<TargetText {...target} />} />
+                )
+              })}
+            </RowGroup>
+          </View>
+        ))}
+
+        {/* Runden-Blöcke (z. B. Cindy) erst, wenn es einen gibt */}
+        {circuits.length > 0 && (
+          <View style={{ gap: 8 }}>
+            <BlockHead title={tr('editor.circuits')} />
+            <RowGroup>
+              {circuits.map(c => (
+                <Line key={c.id} icon="sync" title={L.fmtCircuitRule(c)} subtitle={L.fmtCircuitItems(t.ix, c)}
+                  accessory={editing ? 'right' : null}
+                  onPress={editing ? () => router.push({ pathname: '/workouts/circuit', params: { id: w.id, cid: c.id } }) : undefined} />
+              ))}
+            </RowGroup>
+          </View>
+        )}
+        <Button variant="secondary" icon="plus" title={tr('editor.add')} style={{ marginTop: 4 }}
+          onPress={() => router.push({ pathname: '/workouts/add-kind', params: { id: w.id } })} />
+
+        {/* Tage-Wähler: fremde Tage zeigen ihr Workout, Ersetzen nur nach Rückfrage */}
+        <Head title={tr('editor.inPlanOn')} />
+        <DayPicker items={dayItems(t, w)} onToggle={(d, on) => void setWorkoutDay(t, w, d as Weekday, on)} />
       </SheetScreen>
     </>
   )

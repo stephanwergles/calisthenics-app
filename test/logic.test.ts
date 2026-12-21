@@ -849,3 +849,82 @@ test('Formate: Dauer ohne Sekunden, Zahl mit Einheit, Datum als Eyebrow und Spal
   assert.deepEqual(L.REP_RANGES.map(r => r.title), ['0', '1–3', '4–7', '8–12', '13+'])
   assert.deepEqual([0, 3, 4, 12, 30].map(L.repRangeOf), ['0', '1-3', '4-7', '8-12', '13+'])
 })
+
+/* ── Heute & Plan: Skill vorn, Blöcke, Woche, Vorlagen ── */
+const seed = (f: string) => JSON.parse(readFileSync(new URL(`../src/seed/${f}`, import.meta.url), 'utf8'))
+
+test('Workout-Zeile: Skill vorn, Hauptgruppe zuerst, höchstens zwei Regionen', () => {
+  const skills = seed('skills.json').skills
+  const legs = ix.workouts.get('legs')!
+  assert.equal(L.workoutLine(ix, legs, skills), 'Pistol Squat · Beine · Rumpf', 'Skill-Slot vorn, Beine vor Rumpf bei Gleichstand')
+  assert.equal(L.workoutSkill(legs, skills, ['l-sit'])?.id, 'pistol', 'L-Sit steckt nicht in Lower des Katalogs')
+  // Ziel-Skill hat Vorrang vor dem ersten Skill-Slot
+  assert.equal(L.workoutSkill(ix.workouts.get('push')!, skills, ['l-sit'])?.id, 'l-sit')
+  assert.equal(L.workoutSkill(ix.workouts.get('push')!, skills)?.id, 'handstand')
+  assert.equal(L.workoutLine(ix, { ...legs, slots: [{ block: 'strength', progression: 'nordic' }, { block: 'core', progression: 'hollow' }, { block: 'strength', progression: 'split-squat' }] }, skills), 'Beine · Rumpf')
+  assert.deepEqual(L.workoutRegions(ix, ix.workouts.get('pull')!).length, 2)
+  assert.equal(L.fmtAnd(['Lower', 'Push', 'Pull']), 'Lower, Push und Pull')
+  assert.equal(L.fmtAnd(['Lower']), 'Lower')
+})
+
+test('Workout in Blöcken: Skill zuerst, Nummern durchgehend, Sätze je Block', () => {
+  const skills = seed('skills.json').skills
+  const legs = ix.workouts.get('legs')!
+  const blocks = L.workoutBlocks(ix, state, legs, skills)
+  assert.equal(blocks[0].id, 'skill')
+  assert.deepEqual(blocks[0].slots.map(s => s.slot.progression), ['pistol'])
+  assert.deepEqual(blocks.flatMap(b => b.slots.map(s => s.n)), blocks.flatMap(b => b.slots).map((_, i) => i + 1))
+  assert.equal(blocks.flatMap(b => b.slots).length, legs.slots.length)
+  for (const b of blocks) assert.equal(b.sets, b.slots.reduce((n, s) => n + s.sets, 0))
+  // Ziel-Skill aus einem Rumpf-Slot wandert in den Skill-Block
+  const withLsit = { ...legs, slots: [...legs.slots, { block: 'core' as const, progression: 'l-sit' }] }
+  assert.deepEqual(L.workoutBlocks(ix, state, withLsit, skills, ['l-sit'])[0].slots.map(s => s.slot.progression), ['pistol', 'l-sit'])
+})
+
+test('Ziel rechts in der Zeile: Sätze × Spanne, Einheit, je Seite', () => {
+  const t = { label: '3 × 8–10 / Seite', sets: 3, min: 8, max: 10, restSec: 90, unlockAt: 10 }
+  assert.deepEqual(L.targetParts(t, { unit: 'reps', perSide: false }), { main: '3 × 8–10', unit: 'Wdh.', perSide: true })
+  assert.deepEqual(L.targetParts({ ...t, label: '3 × 30–45 s', min: 30, max: 45 }, { unit: 'seconds', perSide: false }, 4), { main: '4 × 30–45', unit: 's', perSide: false })
+  assert.equal(L.targetParts({ ...t, min: 5, max: 5 }, { unit: 'reps', perSide: false }).main, '3 × 5')
+})
+
+test('Plan-Woche: Zustände, „1 von 3“, nächster Plantag einer Leiter, Tage ohne Pause', () => {
+  const plan = { ...L.planFromCatalog(catalog), weekplan: { mon: 'legs', wed: 'push', sun: 'pull' } }
+  const pix = L.indexCatalog(L.effectiveCatalog(catalog, plan))
+  const sessions = [sess('2026-12-21', 'legs', [['pistol-squat-assisted', [5, 5]]])]
+  const w = L.planWeek(pix, sessions, [], '2026-12-23')
+  assert.deepEqual(w.days.map(d => d.state), ['trained', 'empty', 'planned', 'empty', 'empty', 'empty', 'planned'])
+  assert.deepEqual([w.done, w.total], [1, 3])
+  assert.equal(w.days[2].workout?.id, 'push')
+  assert.equal(w.days[1].workout, undefined)
+  assert.deepEqual(L.nextPlannedDay(pix, 'handstand', '2026-12-21'), { today: false, day: 'wed' })
+  assert.deepEqual(L.nextPlannedDay(pix, 'pistol', '2026-12-21'), { today: true, day: 'mon' })
+  assert.equal(L.nextPlannedDay(pix, 'front-lever', '2026-12-21'), null)
+  assert.deepEqual(L.backToBackDays(plan.weekplan), [['sun', 'mon']])
+  assert.deepEqual(L.planSummary(pix, []), { days: 3, minutes: null })
+  assert.deepEqual(L.planReplaces(pix, { weekplan: { tue: 'x', fri: 'y' } }), { names: ['Lower', 'Push', 'Pull'], days: ['tue', 'fri'] })
+})
+
+test('Vorlagen: Titel ohne Tageszahl, Gruppen, fehlende Geräte, Voraussetzung, Belastung', () => {
+  const skills = seed('skills.json').skills
+  const tpls: import('../src/domain/model.ts').Template[] = seed('templates.json').templates
+  const by = (id: string) => tpls.find(x => x.id === id)!
+  assert.equal(L.templateTitle('Muscle-up-Programm 3×'), 'Muscle-up-Programm')
+  assert.equal(L.templateTitle('Kurz & knackig'), 'Kurz & knackig')
+  assert.equal(L.templateSkill(by('muscle-up-3'), skills)?.id, 'muscle-up')
+  assert.equal(L.templateGroup(by('muscle-up-3'), skills), 'skill')
+  assert.equal(L.templateGroup(by('lever-ppl'), skills), 'body')
+  assert.equal(L.templateGroup(by('compact-2'), skills), 'short', 'zwei Tage')
+  assert.equal(L.templateGroup(by('home-3'), skills), 'short', 'nur Band')
+  assert.deepEqual(L.missingEquipment(by('muscle-up-3'), ['bar', 'band']), ['dip-bars'])
+  const pre = L.templatePrereq(ix, state, by('muscle-up-3'), skills)!
+  assert.equal(pre.names.length, 2)
+  assert.deepEqual(pre.missing, pre.names, 'Anfänger: beide fehlen')
+  const strong = { ...state, current: { ...state.current, 'pull-up': 'pull-up-weighted', dip: L.currentStep(ix, state, 'dip').exercise.id } }
+  assert.equal(L.templatePrereq(ix, strong, by('muscle-up-3'), skills)!.missing.length, 1)
+  assert.equal(L.templatePrereq(ix, state, by('lever-ppl'), skills), null)
+  const meta = seed('exercise-meta.json').exercises
+  const heavy = { workouts: [{ ...by('handstand-3').workouts[0], slots: Array.from({ length: 4 }, () => ({ block: 'skill' as const, progression: 'handstand' })) }] }
+  assert.ok(L.templateStress(ix, { ...state, current: { handstand: 'handstand-wall' } }, heavy, meta).includes('wrist'))
+  assert.deepEqual(L.templateStress(ix, state, { workouts: [] }, meta), [])
+})
