@@ -1041,7 +1041,7 @@ test('Ziel rechts in der Zeile: Sätze × Spanne, Einheit, je Seite', () => {
   const pick = ({ main, unit, perSide }: { main: string; unit: string; perSide: boolean }) => ({ main, unit, perSide })
   assert.deepEqual(pick(L.targetParts(t, { unit: 'reps', perSide: false })), { main: '3 × 8–10', unit: 'Wdh.', perSide: true })
   assert.deepEqual(pick(L.targetParts({ ...t, label: '3 × 30–45 s', min: 30, max: 45 }, { unit: 'seconds', perSide: false }, 4)), { main: '4 × 30–45', unit: 's', perSide: false })
-  assert.equal(L.targetParts({ ...t, min: 5, max: 5 }, { unit: 'reps', perSide: false }).main, '3 × 5')
+  assert.equal(L.targetParts({ ...t, label: '3 × 5', min: 5, max: 5 }, { unit: 'reps', perSide: false }).main, '3 × 5')
 })
 
 test('Plan-Woche: Zustände, „1 von 3“, nächster Plantag einer Leiter, Tage ohne Pause', () => {
