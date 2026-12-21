@@ -197,6 +197,7 @@ def straddle_back_lever(): return back_lever_ex(STRADDLE)
 def back_lever(): return back_lever_ex(STRAIGHT_LEGS)
 
 # ── Rudern unter einer tiefen Stange (Fersen am Boden) ──────────────────────
+UY = 0.03   # Untergriff (Bizeps-Curl): Knöchel 3 cm hinter der Stange, sonst steckt sie im Handballen
 def row_ex(top=40, grip=0.27, contact=(0, -0.2, 1.25), hint0=(0.5, -0.3, -1), hint1=(0.5, -0.45, -1),
            palm=(0, -1, 0), curl=(0, -1, -0.9), pose1=None, timing="pp", table=False):
     """Körper kippt um die Fersen. Oben (Körper top° über der Waagerechten) berührt der Hautpunkt
@@ -214,7 +215,7 @@ def row_ex(top=40, grip=0.27, contact=(0, -0.2, 1.25), hint0=(0.5, -0.3, -1), hi
             for sy in (0.04, 0.8): box((sx, B.y + hy * sy, (B.z) / 2), (0.05, 0.05, B.z), coll="tischbein", bevel=0.004)
     else: bar(B.z, B.y)
     under = palm[2] < 0 and palm[1] > 0                                 # Untergriff (Bizeps-Curl)
-    hands = lambda hint: symh(dict(k=(grip, B.y, B.z + (0.03 if under else 0.03)), hint=hint, palm=palm, flex=115, bar=("x", -1 if under else 1)))
+    hands = lambda hint: symh(dict(k=(grip, B.y + (UY if under else 0.0), B.z + 0.03), hint=hint, palm=palm, flex=115, bar=("x", -1 if under else 1)))
     k1["hands"] = hands(hint1)
     k0 = dict(rot=(top - 90, 0, 0), pose=PLANK, place=("pin", "ankle", HEEL), hands=hands(hint0))
     solve(k0, 0, top - 90, top - 90 - 60, m_arm(), STRAIGHT)

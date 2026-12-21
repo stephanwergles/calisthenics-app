@@ -103,6 +103,10 @@ Einzeln über `lever.py -- <modus> <id> <ordner>` (Aufruf oben in der Datei):
 (Boden, Stange, Kasten …; bei Stangen und Holmen zusätzlich, ob die Mittellinie im Körper liegt – sonst
 fiele eine dünne Stange quer durch den Oberschenkel nicht auf), Reichweite der Hände/Füße und die betroffene Körperpartie,
 `clip` die 48 Bilder. `LEVER_CAM="x,y,z,zx,zy,zz"` setzt eine Kontrollkamera.
+Die Finger haben zwei Glieder (`fingers` = Grundglied, `fingertips` = Mittel- und Endglied): `hand()` teilt die
+gewünschte Fingerrichtung so auf, dass sie sich um Stange, Holm oder Ring legen (`finger_split`), statt als gerade
+Kralle abzustehen. Ändert sich das Skelett, Figur und alle Bewegungen neu exportieren (`FIGURE=1 art/blender/export3d.sh`)
+– die Bewegungen tragen nur Knochenspuren und passen nur zur Figur mit denselben Knochen.
 
 Eine Übung in `moves.py` liefert `keys` (Schlüsselposen, der Clip läuft 0 → letzte → 0, Muscle-up
 hat fünf), `timing` (`pp`, `hold` für Halteübungen, `fast`/`slow` für explosive bzw. negative

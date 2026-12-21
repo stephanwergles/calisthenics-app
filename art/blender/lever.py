@@ -42,7 +42,8 @@ J = {
     "pelvis": (0, 0.0, 0.93), "spine": (0, 0.0, 1.05), "chest": (0, 0.0, 1.22), "neck": (0, -0.01, 1.43),
     "head": (0, -0.03, 1.53), "head_top": (0, -0.03, 1.69),
     "clav": (0.02, -0.02, 1.42), "shoulder": (0.18, 0.0, 1.38), "elbow": (0.30, -0.01, 1.07),
-    "wrist": (0.372, -0.066, 0.837), "knuckle": (0.395, -0.085, 0.78), "hand_tip": (0.42, -0.11, 0.71),
+    "wrist": (0.372, -0.066, 0.837), "knuckle": (0.395, -0.085, 0.78), "finger_mid": (0.406, -0.096, 0.749),
+    "hand_tip": (0.42, -0.11, 0.71),
     "hip": (0.095, -0.01, 0.90), "knee": (0.13, 0.01, 0.47), "ankle": (0.17, 0.05, 0.09), "toe": (0.19, -0.10, 0.02),
 }
 def j(name, side=1):
@@ -97,7 +98,8 @@ for s, n in ((1, "L"), (-1, "R")):
     bone(f"arm.{n}", j("shoulder", s), j("elbow", s), f"clavicle.{n}")
     bone(f"forearm.{n}", j("elbow", s), j("wrist", s), f"arm.{n}")
     bone(f"hand.{n}", j("wrist", s), j("knuckle", s), f"forearm.{n}")
-    bone(f"fingers.{n}", j("knuckle", s), j("hand_tip", s), f"hand.{n}")
+    bone(f"fingers.{n}", j("knuckle", s), j("finger_mid", s), f"hand.{n}")            # Grundglied
+    bone(f"fingertips.{n}", j("finger_mid", s), j("hand_tip", s), f"fingers.{n}")      # Mittel- und Endglied: Finger umgreifen
     bone(f"thigh.{n}", j("hip", s), j("knee", s), "pelvis")
     bone(f"shin.{n}", j("knee", s), j("ankle", s), f"thigh.{n}")
     bone(f"foot.{n}", j("ankle", s), j("toe", s), f"shin.{n}")
@@ -289,6 +291,22 @@ def spin(b, rest_n, want):
     pb.matrix = Matrix.Translation(h) @ Matrix.Rotation(ang, 4, axis) @ Matrix.Translation(-h) @ pb.matrix
     upd()
 PALM = {"L": (-1, 0, 0), "R": (1, 0, 0)}     # Handflächen-Normale in Ruhelage (zum Oberschenkel)
+FT_RATIO, FT_MAX = 1.3, 110.0                # Mittel-/Endglied beugt 1,3× so stark wie das Grundglied (Griff um die Stange)
+def finger_split(a):
+    """Gesamtrichtung a (Grad, Knöchel → Fingerspitze, zur Handfläche positiv) auf Grundglied a1 und
+    Mittel-/Endglied a2 (relativ) aufteilen: gebeugt rollen sich die Finger ein (Haken um die Stange statt
+    gerader Kralle), überstreckt bleibt das Endglied gerade. Stetig in a (Bisektion auf a1)."""
+    if a <= 0: return a, 0.0
+    L1, L2 = LEN["fingers.L"], LEN["fingertips.L"]
+    def chord(a1):
+        r2 = math.radians(min(FT_RATIO * a1, FT_MAX))   # relativ zum Grundglied gemessen: ohne Sprung bei ±180°
+        return a1 + math.degrees(math.atan2(L2 * math.sin(r2), L1 + L2 * math.cos(r2)))
+    lo, hi = 0.0, a
+    for _ in range(30):
+        mid = (lo + hi) / 2
+        if chord(mid) < a: lo = mid
+        else: hi = mid
+    a1 = (lo + hi) / 2; return a1, min(FT_RATIO * a1, FT_MAX)
 def hand(n, s):
     """Hand an Weltpunkt: k = Fingerknöchel, hdir = Richtung Handgelenk→Knöchel (sonst Verlängerung
     Schulter→Knöchel, wie beim Hängen), palm = Handflächen-Normale, curl/flex = Finger, hint = Ellbogen.
@@ -340,7 +358,7 @@ def hand(n, s):
             want = slerp_dir(want, pf, wgt).normalized()
         spin(f"forearm.{n}", PALM[n], want)
         clamp_joints([f"forearm.{n}"])        # Pro-/Supination begrenzen, bevor die Hand ausgerichtet wird
-        for hb_ in (f"hand.{n}", f"fingers.{n}"): PB[hb_].matrix_basis = Matrix()
+        for hb_ in (f"hand.{n}", f"fingers.{n}", f"fingertips.{n}"): PB[hb_].matrix_basis = Matrix()
         upd()                                  # Hand aus der Ruhelage ausrichten: keine Restdrehung um die eigene Achse
         aim(f"hand.{n}", K - world(PB[f"hand.{n}"].head))     # kleinste Drehung = Beugen/Abknicken ohne Verdrehen
         ang = joint_angles(f"hand.{n}")
@@ -359,11 +377,13 @@ def hand(n, s):
     lo_, hi_ = JLIM["fingers"]["flex"]
     if a < lo_: a = lo_ + (lo_ - a) / (lo_ + 180) * (hi_ - lo_)   # weit nach hinten gemeint = eingerollt; stetig
     a = min(a, hi_)                                                # (bei ±180° treffen sich beide Äste)
-    fb = PB[f"fingers.{n}"]; fd = rig.matrix_world.to_3x3() @ (fb.tail - fb.head).normalized()
-    cur = math.degrees(math.atan2(fd.dot(pn), fd.dot(hd)))
-    hdp = fb.head.copy()
-    fb.matrix = Matrix.Translation(hdp) @ Matrix.Rotation(math.radians(a - cur), 4, to_pose(side)) @ Matrix.Translation(-hdp) @ fb.matrix
-    upd()
+    a1, a2 = finger_split(a)          # a = Richtung Knöchel → Fingerspitze; zwei Glieder rollen sich darum ein
+    for b_, want_ in ((f"fingers.{n}", a1), (f"fingertips.{n}", a1 + a2)):
+        fb = PB[b_]; fd = rig.matrix_world.to_3x3() @ (fb.tail - fb.head).normalized()
+        cur = math.degrees(math.atan2(fd.dot(pn), fd.dot(hd)))
+        hdp = fb.head.copy()
+        fb.matrix = Matrix.Translation(hdp) @ Matrix.Rotation(math.radians(want_ - cur), 4, to_pose(side)) @ Matrix.Translation(-hdp) @ fb.matrix
+        upd()
 def leg(n, s):
     """Bein an Weltpunkt: a = Sprunggelenk, hint = Knie, fdir = Fußrichtung (Welt)."""
     two_bone(f"thigh.{n}", f"shin.{n}", Vector(s["a"]), s["hint"])
@@ -374,14 +394,15 @@ def leg(n, s):
 # Ruhelage: X = seitlich, Y = nach hinten, Z = oben. Vorzeichen für links; rechts wird X-Rotation gleich,
 # Y/Z gespiegelt. flex/side = Drehvektor-Anteile um die genannte Achse, twist = Drehung um die Knochenachse.
 # Beugeachse je Knochen (Welt in Ruhelage, linke Seite; rechts axial gespiegelt), positive Drehung = Beugen.
-FLEX_W = {"shin": X, "foot": X, "forearm": -X, "thigh": -X, "hand": Y, "fingers": Y,
+FLEX_W = {"shin": X, "foot": X, "forearm": -X, "thigh": -X, "hand": Y, "fingers": Y, "fingertips": Y,
           "spine": X, "chest": X, "neck": X, "head": X}
 JLIM = {   # Knochen: {flex: Beugen, dev: seitlich (Abknicken/Abspreizen), tw: Drehung um die Knochenachse} in Grad
     "shin":    {"flex": (-8, 165), "dev": (-15, 15), "tw": (-40, 40)},     # Knie beugt nur nach hinten
     "foot":    {"flex": (-40, 70), "dev": (-35, 35), "tw": (-35, 35)},     # Sprunggelenk
     "forearm": {"flex": (-8, 160), "dev": (-15, 15), "tw": (-100, 100)},   # Ellbogen beugt nur nach vorn; tw = Pro-/Supination
     "hand":    {"flex": (-90, 85), "dev": (-40, 40), "tw": (-20, 20)},     # Handgelenk (Stütz: bis 90° gestreckt)
-    "fingers": {"flex": (-60, 150), "dev": (-20, 20), "tw": (-20, 20)},   # ein Knochen für alle Fingerglieder; flach unter Last überstreckt
+    "fingers": {"flex": (-60, 150), "dev": (-20, 20), "tw": (-20, 20)},   # Grundgelenk; flach unter Last überstreckt
+    "fingertips": {"flex": (-10, 115), "dev": (-10, 10), "tw": (-10, 10)},  # Mittel- und Endgelenk zusammen
     "thigh":   {"flex": (-40, 150), "dev": (-35, 75), "tw": (-60, 60)},    # Hüfte; dev > 0: abspreizen
     "spine":   {"flex": (-45, 60), "dev": (-40, 40), "tw": (-45, 45)},
     "chest":   {"flex": (-45, 50), "dev": (-35, 35), "tw": (-45, 45)},
@@ -392,7 +413,7 @@ def axial(v, b): return Vector((v.x, -v.y, -v.z)) if b.endswith(".R") else Vecto
 def flex_axis_rest(b):
     """Beugeachse in Ruhelage (Armature-Raum), senkrecht auf den Knochen projiziert."""
     pb = PB[b]; d = (pb.bone.tail_local - pb.bone.head_local).normalized()
-    if b.split(".")[0] in ("hand", "fingers"): a = d.cross(Vector(PALM[b[-1]]))   # Beugen zur Handfläche
+    if b.split(".")[0] in ("hand", "fingers", "fingertips"): a = d.cross(Vector(PALM[b[-1]]))   # Beugen zur Handfläche
     else: a = axial(FLEX_W.get(b.split(".")[0], X), b)
     a = a - d * a.dot(d)
     return a.normalized()
@@ -526,7 +547,7 @@ def joint_violations():
     return out
 
 PTS = {"shoulder": ("arm", "head"), "elbow": ("forearm", "head"), "wrist": ("hand", "head"), "knuckle": ("hand", "tail"),
-       "fingertip": ("fingers", "tail"), "hip": ("thigh", "head"), "knee": ("shin", "head"), "ankle": ("foot", "head"),
+       "fingertip": ("fingertips", "tail"), "hip": ("thigh", "head"), "knee": ("shin", "head"), "ankle": ("foot", "head"),
        "toe": ("foot", "tail")}
 CENTER = {"pelvis": ("pelvis", "head"), "waist": ("spine", "head"), "chest": ("chest", "head"), "neck": ("neck", "head"),
           "head": ("head", "head"), "crown": ("head", "tail")}
@@ -553,7 +574,7 @@ _gnames = {g.index: g.name for g in body.vertex_groups}
 def _main_group(v):
     g = max(v.groups, key=lambda g: g.weight, default=None)
     return _gnames[g.group] if g else ""
-HANDV = np.array([_main_group(v).split(".")[0] in ("hand", "fingers") for v in body.data.vertices])
+HANDV = np.array([_main_group(v).split(".")[0] in ("hand", "fingers", "fingertips") for v in body.data.vertices])
 _RAYS = [Vector(d).normalized() for d in ((0.31, 0.17, 0.93), (-0.83, 0.47, -0.29), (0.11, -0.95, 0.28))]
 def _inside(tree, q):
     """Strahl-Parität (Mehrheit aus drei schrägen Richtungen) – die Normale allein täuscht in Falten (Faust, Achsel)."""
@@ -737,7 +758,7 @@ def pose_key(k, limbs=True):
     else:
         P = k.get("pose", {})
         for b in ORDER:                    # Hand/Finger ohne Angabe folgen dem Unterarm (keine feste Raumrichtung)
-            if b in P or b.split(".")[0] not in ("hand", "fingers"): aim(b, P.get(b, REST[b]), local=True)
+            if b in P or b.split(".")[0] not in ("hand", "fingers", "fingertips"): aim(b, P.get(b, REST[b]), local=True)
     W = k.get("wpose", {})
     for b in ORDER:                        # Eltern vor Kindern (gemischte dicts haben keine feste Reihenfolge)
         if b in W: aim(b, W[b])
@@ -902,7 +923,7 @@ if MODE == "heat":
     REGION = {"chest": "chest", "spine": "core", "pelvis": "hips", "neck": None, "head": None}
     for n in "LR":
         REGION.update({f"clavicle.{n}": "shoulders", f"arm.{n}": "arms", f"forearm.{n}": "forearms",
-                       f"hand.{n}": "forearms", f"fingers.{n}": "forearms",
+                       f"hand.{n}": "forearms", f"fingers.{n}": "forearms", f"fingertips.{n}": "forearms",
                        f"thigh.{n}": "thighs", f"shin.{n}": "calves", f"foot.{n}": None})
     for o in scene.objects:      # Volt-Streiflicht würde wie Belastung aussehen → neutral
         if o.type == "LIGHT" and o.name == "rim": o.data.color = (1, 1, 1); o.data.energy = 160
@@ -937,7 +958,7 @@ else:
     keys = EX["keys"]
     for k in keys:                         # fehlende Knochen = Ruhelage, damit sich alle Schlüssel mischen lassen
         if "rots" not in k: k["pose"] = {b: k.get("pose", {}).get(b, REST[b]) for b in ORDER
-                                         if b in k.get("pose", {}) or b.split(".")[0] not in ("hand", "fingers")}
+                                         if b in k.get("pose", {}) or b.split(".")[0] not in ("hand", "fingers", "fingertips")}
         k.setdefault("rot", (0, 0, 0))
     for k in keys:                         # Scharnierachsen je Schlüssel (werden zwischen den Schlüsseln gemischt)
         if "rots" not in k: pose_key(k, limbs=False); k["hinge"] = dict(HINGE_OUT)
@@ -1010,7 +1031,7 @@ else:
         key_sym = 0.0
         for kk_ in keys:
             pose_key(kk_); key_sym = max(key_sym, symmetry_gap()[0])
-        JB = [f"{b}.{n}" for b in ("arm", "forearm", "hand", "fingers", "thigh", "shin", "foot") for n in "LR"]
+        JB = [f"{b}.{n}" for b in ("arm", "forearm", "hand", "fingers", "fingertips", "thigh", "shin", "foot") for n in "LR"]
         for i, s in enumerate(S_OF + S_OF[:1]):      # letztes Bild → erstes: auch die Loop-Naht prüfen
             OVER[0] = 0.0; kk_ = key_at(keys, s); pose_key(kk_)
             for n, hs in kk_.get("hands", {}).items():     # Griff nach dem Begrenzen: Knöchel noch am Ziel?
@@ -1041,7 +1062,7 @@ else:
             P = mesh_np()
             ad, an_, ap = axis_in_body(P)
             if ad:
-                slot = achse_hand if ap.split(".")[0] in ("hand", "fingers") else achse
+                slot = achse_hand if ap.split(".")[0] in ("hand", "fingers", "fingertips") else achse
                 if ad > slot[0]: slot[:] = [ad, i, an_, ap]
             row = {"boden": P[:, 2].min(), "reichweite": -OVER[0]}; where = {"boden": GROUPV[int(P[:, 2].argmin())]}
             for name, f, grip in COLL:
@@ -1087,7 +1108,7 @@ else:
         if schulter[0] > RULES["schulter"] + EX.get("schulter", 0):   # schulter: begründete Ausnahme (Skin the Cat, Back Lever …)
             fails.append(f"Schulter +{schulter[0]:.0f}° @{schulter[1]} ({schulter[2]})")
         for kk, (v, i_, w_) in worst.items():   # Hände/Füße auf Auflage: Weichteile geben nach, etwas mehr erlaubt
-            tol = RULES["auflage"] if w_.split(".")[0] in ("hand", "fingers", "foot") else RULES["eindringen"]
+            tol = RULES["auflage"] if w_.split(".")[0] in ("hand", "fingers", "fingertips", "foot") else RULES["eindringen"]
             if kk != "reichweite" and v < -tol: fails.append(f"{kk} {v * 100:.1f} cm ({w_})")
         if selbst[0] > RULES["selbst"]:    # Kapseln sind grob (Rumpf rund statt flach): erst Warnung, Sichtprüfung entscheidet
             print("WARNUNG", ARG, f"Selbstdurchdringung {selbst[2]} {selbst[0] * 100:.1f} cm @{selbst[1]}")
