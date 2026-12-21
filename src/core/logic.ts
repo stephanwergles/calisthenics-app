@@ -1767,3 +1767,167 @@ export function sessionExerciseRows(ix: Index, sessions: Session[], s: Session, 
   }
   return groups
 }
+
+/* ── Heute & Plan: Skill vorn, Blöcke, Woche, Vorlagen ──────────────────── */
+
+/** Liste mit „und“ vor dem letzten Glied: „Lower, Push und Pull“ */
+export function fmtAnd(items: string[]): string {
+  if (items.length < 2) return items[0] ?? ''
+  return t('plan.listAnd', { rest: items.slice(0, -1).join(', '), last: items[items.length - 1] })
+}
+
+/** Skill, den ein Workout trainiert: zuerst ein Ziel-Skill, dessen Leiter im Workout steht (Skill-Slots
+    zuerst), sonst der Skill des ersten Skill-Slots. Ohne Treffer undefined. */
+export function workoutSkill(w: Pick<Workout, 'slots'>, skills: Skill[], goals: SkillId[] = []): Skill | undefined {
+  const slots = [...w.slots.filter(sl => sl.block === 'skill'), ...w.slots.filter(sl => sl.block !== 'skill')]
+  const goal = slots.map(sl => skills.find(s => goals.includes(s.id) && s.targets.includes(sl.progression))).find(Boolean)
+  return goal ?? w.slots.filter(sl => sl.block === 'skill').map(sl => skills.find(s => s.targets.includes(sl.progression))).find(Boolean)
+}
+
+/** Reihenfolge bei Gleichstand: Rumpf ergänzt meist, steht deshalb hinter Ziehen, Drücken und Beinen */
+const REGION_RANK: (Region | 'other')[] = ['pull', 'push', 'legs', 'core', 'other']
+/** Körperregionen eines Workouts, Hauptgruppe zuerst (meiste Übungen), höchstens zwei – „Weitere“ nur,
+    wenn sonst nichts da ist */
+export function workoutRegions(ix: Index, w: Pick<Workout, 'slots'>): string[] {
+  const count = new Map<Region | 'other', number>()
+  for (const sl of w.slots) {
+    const r = ix.progressions.get(sl.progression)?.region ?? 'other'
+    count.set(r, (count.get(r) ?? 0) + 1)
+  }
+  const ids = [...count.keys()].sort((a, b) => count.get(b)! - count.get(a)! || REGION_RANK.indexOf(a) - REGION_RANK.indexOf(b))
+  return (ids.length > 1 ? ids.filter(r => r !== 'other') : ids).slice(0, 2).map(r => regionLabel(r))
+}
+
+/** Unterzeile eines Workouts überall gleich: Skill vorn, dann der Schwerpunkt („L-Sit · Beine · Rumpf“).
+    Reine Runden-Workouts: Schwerpunkt aus den Übungen der Runden. */
+export function workoutLine(ix: Index, w: Workout, skills: Skill[], goals: SkillId[] = []): string {
+  if (!w.slots.length) return workoutFocus(ix, w)
+  const skill = workoutSkill(w, skills, goals)
+  return [skill?.name, ...workoutRegions(ix, w)].filter(Boolean).join(' · ') || w.focus
+}
+
+export interface WorkoutBlock {
+  /** „skill“ oder Körperregion */
+  id: Region | 'skill' | 'other'
+  label: string
+  /** Sätze im Block */
+  sets: number
+  /** Slots in Anzeige-Reihenfolge, n = laufende Nummer über alle Blöcke (1-basiert) */
+  slots: { slot: Workout['slots'][number]; step: Step & { fixed?: boolean }; sets: number; n: number }[]
+}
+/** Übungen eines Workouts in Blöcken für die Anzeige: Skill zuerst (Skill-Slots eines Skills und Leitern
+    deiner Ziel-Skills), dann je Körperregion, Hauptgruppe zuerst. Innerhalb eines Blocks bleibt die
+    Reihenfolge des Workouts. Nummern laufen durch. */
+export function workoutBlocks(ix: Index, user: UserState, w: Pick<Workout, 'slots'>, skills: Skill[], goals: SkillId[] = []): WorkoutBlock[] {
+  type Sl = Workout['slots'][number]
+  const slots = w.slots.filter(sl => ix.progressions.has(sl.progression))
+  const goalTargets = new Set(skills.filter(s => goals.includes(s.id)).flatMap(s => s.targets))
+  const anyTarget = new Set(skills.flatMap(s => s.targets))
+  const isSkill = (sl: Sl) => goalTargets.has(sl.progression) || (sl.block === 'skill' && anyTarget.has(sl.progression))
+  const region = (sl: Sl): Region | 'other' => ix.progressions.get(sl.progression)?.region ?? 'other'
+  const rest = slots.filter(sl => !isSkill(sl))
+  const size = (id: Region | 'other') => rest.filter(sl => region(sl) === id).length
+  const ids = [...new Set(rest.map(region))].sort((a, b) => size(b) - size(a) || REGION_RANK.indexOf(a) - REGION_RANK.indexOf(b))
+  const groups: { id: WorkoutBlock['id']; items: Sl[] }[] = [{ id: 'skill' as const, items: slots.filter(isSkill) }, ...ids.map(id => ({ id, items: rest.filter(sl => region(sl) === id) }))]
+  let n = 0
+  return groups.filter(g => g.items.length).map(g => {
+    const items = g.items.map(slot => {
+      const step = slotStep(ix, user, slot)
+      return { slot, step, sets: slot.sets ?? step.target.sets, n: ++n }
+    })
+    return { id: g.id, label: g.id === 'skill' ? BLOCK_LABEL.skill : regionLabel(g.id), sets: items.reduce((s, x) => s + x.sets, 0), slots: items }
+  })
+}
+
+
+/** Nächster Plantag ab heute, an dem eine Leiter dran ist (für „Heute dran“ / „Wieder am Mi“), sonst null */
+export function nextPlannedDay(ix: Index, pid: ProgressionId, today: string): { today: boolean; day: Weekday } | null {
+  for (let i = 0; i < 7; i++) {
+    const day = weekdayOf(addDays(today, i))
+    const w = ix.workouts.get(ix.catalog.weekplan[day] ?? '')
+    if (w && !w.archived && w.slots.some(sl => sl.progression === pid)) return { today: i === 0, day }
+  }
+  return null
+}
+
+/** Plan in Zahlen: Trainingstage pro Woche und typische Dauer je Einheit (Mittel der geschätzten, auf 5 min) */
+export function planSummary(ix: Index, sessions: Session[]): { days: number; minutes: number | null } {
+  const ids = WEEK_ORDER.map(d => ix.catalog.weekplan[d]).filter((id): id is WorkoutId => !!id && ix.workouts.has(id))
+  const m = ids.map(id => estimateMinutes(sessions, id)).filter((x): x is number => !!x)
+  return { days: ids.length, minutes: m.length ? Math.round(m.reduce((a, b) => a + b, 0) / m.length / 5) * 5 : null }
+}
+
+export interface PlanDay extends WeekDay { day: Weekday; workout?: Workout }
+/** Die laufende Woche des Plans (Mo–So) mit Tageszustand und Workout; done/total für „1 von 3“
+    (trainierte Tage dieser Woche, höchstens so viele wie geplant) */
+export function planWeek(ix: Index, sessions: Session[], activities: Activity[], today: string,
+  opts: { running?: string; phases?: Phase[] } = {}): { days: PlanDay[]; done: number; total: number } {
+  const days: PlanDay[] = weekStrip(ix, sessions, activities, today, opts).map((d, i) => {
+    const w = ix.workouts.get(ix.catalog.weekplan[WEEK_ORDER[i]] ?? '')
+    return { ...d, day: WEEK_ORDER[i], ...(w && !w.archived ? { workout: w } : {}) }
+  })
+  const total = days.filter(d => d.workout).length
+  return { days, total, done: Math.min(total, days.filter(d => d.state === 'trained').length) }
+}
+
+/** Trainingstage ohne Ruhetag dazwischen (auch So → Mo), z. B. für „So und Mo ohne Pause dazwischen“ */
+export function backToBackDays(weekplan: Partial<Record<Weekday, WorkoutId>>): [Weekday, Weekday][] {
+  const on = (d: Weekday) => !!weekplan[d]
+  return WEEK_ORDER.flatMap((d, i) => {
+    const next = WEEK_ORDER[(i + 1) % 7]
+    return on(d) && on(next) ? [[d, next] as [Weekday, Weekday]] : []
+  })
+}
+
+/* Vorlagen */
+
+const plainName = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '')
+/** Titel ohne die Tageszahl am Ende („Muscle-up-Programm 3×“ → „Muscle-up-Programm“) – die steht in der Metazeile */
+export const templateTitle = (name: string) => name.replace(/\s*\d+\s*×\s*$/, '').trim()
+/** Skill, um den eine Vorlage gebaut ist: der längste Skill-Name, der im Namen der Vorlage steckt */
+export function templateSkill(tpl: Pick<Template, 'name'>, skills: Skill[]): Skill | undefined {
+  const name = plainName(tpl.name)
+  return skills.filter(s => plainName(s.name).length > 2 && name.includes(plainName(s.name)))
+    .sort((a, b) => b.name.length - a.name.length)[0]
+}
+export type TemplateGroup = 'body' | 'skill' | 'short'
+export const TEMPLATE_GROUPS: TemplateGroup[] = ['body', 'skill', 'short']
+/** Gruppe in der Vorlagen-Liste: Skill-Programme (um einen Skill gebaut), wenig Zeit oder Geräte
+    (höchstens 2 Tage, höchstens 45 min oder ohne Stange, Barren, Ringe), sonst ganzer Körper */
+export function templateGroup(tpl: Template, skills: Skill[]): TemplateGroup {
+  if (templateSkill(tpl, skills)) return 'skill'
+  const big: Equipment[] = ['bar', 'rings', 'dip-bars', 'parallettes', 'pole']
+  if ((tpl.days ?? 0) <= 2 || tpl.minutes <= 45 || !tpl.equipment.some(e => big.includes(e))) return 'short'
+  return 'body'
+}
+/** Geräte der Vorlage, die in deiner Ausrüstung fehlen (Boden und Wand gelten als vorhanden) */
+export const missingEquipment = (tpl: Pick<Template, 'equipment'>, have: Equipment[]) =>
+  tpl.equipment.filter(e => e !== 'floor' && e !== 'wall' && !have.includes(e))
+/** Voraussetzung einer Vorlage aus ihrem Skill: Übungen (Stufe, die du mindestens brauchst) und was davon fehlt */
+export function templatePrereq(ix: Index, user: UserState, tpl: Pick<Template, 'name'>, skills: Skill[]): { names: string[]; missing: string[] } | null {
+  const skill = templateSkill(tpl, skills)
+  const pre = (skill?.prerequisites ?? []).filter(p => ix.progressions.get(p.progression)?.steps[p.minStep])
+  if (!pre.length) return null
+  const name = (p: { progression: ProgressionId; minStep: number }) =>
+    ix.exercises.get(ix.progressions.get(p.progression)!.steps[p.minStep].exercise)?.name ?? progressionName(ix, p.progression)
+  return {
+    names: pre.map(name),
+    missing: pre.filter(p => currentStep(ix, user, p.progression).index < p.minStep).map(name),
+  }
+}
+/** Sehnen, die eine Vorlage stark belastet: auf deiner Stufe in mindestens einem Drittel der Übungen
+    (und mindestens dreimal) mit voller Last (2) – für den Hinweis über „Plan übernehmen“ */
+export function templateStress(ix: Index, user: UserState, tpl: Pick<Template, 'workouts'>, meta: Record<ExerciseId, ExerciseMeta>): Tendon[] {
+  const ex = tpl.workouts.flatMap(w => w.slots).filter(sl => ix.progressions.has(sl.progression))
+    .map(sl => currentStep(ix, user, sl.progression).exercise.id)
+  if (!ex.length) return []
+  return TENDONS.map(td => ({ td, n: ex.filter(id => (meta[id]?.stress[td] ?? 0) >= 2).length }))
+    .filter(x => x.n >= 3 && x.n / ex.length >= 1 / 3)
+    .sort((a, b) => b.n - a.n).slice(0, 2).map(x => x.td)
+}
+/** Was „Plan übernehmen“ ersetzt: die Workouts deiner Woche (Wochenreihenfolge, ohne Doppelte) und die
+    Tage, auf denen der neue Plan liegt */
+export function planReplaces(ix: Index, next: Pick<Plan, 'weekplan'>): { names: string[]; days: Weekday[] } {
+  const names = [...new Set(WEEK_ORDER.map(d => ix.workouts.get(ix.catalog.weekplan[d] ?? '')?.name).filter((x): x is string => !!x))]
+  return { names, days: WEEK_ORDER.filter(d => next.weekplan[d]) }
+}

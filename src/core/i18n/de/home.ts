@@ -68,4 +68,15 @@ export const home = {
   backToRest: 'Doch Ruhetag',
   bannerFree: 'Nichts geplant',
   restPick: 'Doch trainieren – Workout wählen',
+  /* Umbau nach den Entwürfen */
+  today: 'Heute',
+  metaSpan: 'ca. {span}',
+  more: '+{n}',
+  exercisesRow: 'Übungen: {list}',
+  swapWorkout: 'Workout tauschen',
+  skillToday: 'Heute dran',
+  skillAgain: 'Wieder am {day}',
+  challengeBest: 'Bestwert {value}',
+  challengeTry: 'Teste dein Maximum',
+  noPlan: 'Noch kein Plan.',
 }
