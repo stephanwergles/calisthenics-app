@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import type { Catalog, Session, UserState } from '../src/domain/model.ts'
+import type { Catalog, Challenge, Session, UserState } from '../src/domain/model.ts'
 import * as L from '../src/core/logic.ts'
 
 const catalog: Catalog = JSON.parse(readFileSync(new URL('../src/seed/catalog.json', import.meta.url), 'utf8'))
@@ -848,4 +848,75 @@ test('Formate: Dauer ohne Sekunden, Zahl mit Einheit, Datum als Eyebrow und Spal
   assert.deepEqual(L.fmtDayColumn('2026-12-16'), { weekday: 'Mi', day: '16' })
   assert.deepEqual(L.REP_RANGES.map(r => r.title), ['0', '1–3', '4–7', '8–12', '13+'])
   assert.deepEqual([0, 3, 4, 12, 30].map(L.repRangeOf), ['0', '1-3', '4-7', '8-12', '13+'])
+})
+
+test('Skills & Log: Wochenkopf, Abstand, beste Einheit, freigeschaltete Stufe, Plantage', () => {
+  assert.equal(L.fmtWeekRange('2026-12-14'), '14.–20. Dez.')
+  assert.equal(L.fmtWeekRange('2026-11-30'), '30. Nov. – 6. Dez.')
+  assert.equal(L.fmtAgo('2026-12-21', '2026-12-21'), 'heute')
+  assert.equal(L.fmtAgo('2026-12-20', '2026-12-21'), 'gestern')
+  assert.equal(L.fmtAgo('2026-12-15', '2026-12-21'), 'vor 6 Tagen')
+  assert.equal(L.fmtAgo('2026-11-30', '2026-12-21'), 'vor 3 Wochen')
+  assert.equal(L.fmtAgo('2026-09-01', '2026-12-21'), 'vor 4 Monaten')
+
+  const step = L.currentStep(ix, state, 'muscle-up-pull')   // Chest-to-Bar, 5 × 3, Schwelle 5
+  const cb = (d: string, v: number[]) => sess(d, 'pull', [['chest-to-bar-pull-up', v]])
+  const gap = L.bestSessionGap([cb('2026-10-01', [3, 3, 3, 3, 3]), cb('2026-10-04', [5, 5, 4, 5, 3])], step.exercise, step.target, step.nextTarget)!
+  assert.equal(gap.date, '2026-10-04')
+  assert.deepEqual(gap.sets.map(x => x.gap), [0, 0, 1, 0, 2])
+  assert.equal(gap.gap, 3)
+  assert.equal(L.bestSessionGap([], step.exercise, step.target), null)
+
+  const a = cb('2026-10-01', [5, 5, 5, 5, 5]), b = cb('2026-10-04', [5, 5, 5, 5, 6])
+  assert.deepEqual(L.sessionUnlocks(ix, [a, b], b).map(u => [u.next.id, u.stage]), [['muscle-up', 3]], 'zweite Einheit in Folge schaltet frei')
+  assert.deepEqual(L.sessionUnlocks(ix, [a, b], a), [], 'erste Einheit allein nicht')
+  assert.deepEqual(L.monthHighlights(ix, [a, b], '2026-10'), { records: 1, unlocks: 1 })
+  assert.deepEqual(L.monthHighlights(ix, [a, b], '2026-10', undefined, b.id), { records: 0, unlocks: 0 }, 'laufende Einheit zählt erst mit Fertig')
+
+  assert.deepEqual(L.progressionDays(ix, 'muscle-up-pull'), ['sun'])
+  assert.deepEqual(L.nextProgressionDay(ix, 'muscle-up-pull', '2026-12-21'), { date: '2026-12-27', weekday: 'sun', today: false })
+  assert.equal(L.nextProgressionDay(ix, 'pistol', '2026-12-21')?.today, true, 'Montag = Beine')
+  const run = L.sessionSetProgress(ix, state, [], cb('2026-12-20', [4]))
+  assert.equal(run.done, 1)
+  assert.ok(run.planned > 20, 'alle geplanten Sätze des Pull-Tags')
+
+  // Einheiten-Ansicht: Block, Stufe damals, Stand bis zu diesem Tag, Vergleich, Bestwert-Satz
+  const c = cb('2026-10-08', [5, 7, 5, 5, 5])
+  const groups = L.sessionExerciseRows(ix, [a, b, c], c, state)
+  const row = groups.flatMap(g => g.rows).find(r => r.exercise.id === 'chest-to-bar-pull-up')!
+  assert.equal(groups.find(g => g.rows.includes(row))!.block, 'skill')
+  assert.equal(row.stage, 'Stufe 2/3')
+  assert.equal(row.goal, '5 × 3–5 Wdh.')
+  assert.equal(row.delta, 1, '27 statt 26 Wdh.')
+  assert.equal(row.recordSet, 1, 'zweiter Satz ist der neue Bestwert')
+  assert.equal(row.status?.ready, true)
+  assert.equal(L.sessionExerciseRows(ix, [a, b, c], a, state)[0].rows[0].status?.done, 1, 'Stand nur mit Einheiten bis zu diesem Tag')
+})
+
+test('Skills-Liste und Vorschläge: Ziele an ihrem Platz, Grund ohne Wiederholung des Stands', () => {
+  const skills = JSON.parse(readFileSync(new URL('../src/seed/skills.json', import.meta.url), 'utf8')).skills
+  const user: UserState = { ...state, profile: { goals: ['muscle-up'], equipment: ['bar', 'rings', 'dip-bars', 'band'], days: ['sun', 'mon', 'wed'], minutes: 75 } }
+  const cards = L.skillOverview(ix, user, [], skills)
+  assert.equal(cards[0].skill.id, 'muscle-up', 'Übersicht: Ziel zuerst')
+  const list = L.skillListOrder(cards)
+  assert.equal(list.length, cards.length)
+  const firstReached = list.findIndex(c => c.reached)
+  assert.ok(firstReached === -1 || list.slice(firstReached).every(c => c.reached), 'erreichte am Ende')
+  const legs = cards.find(c => c.region === 'legs' && !c.missing.length && !c.goal)
+  if (legs) {
+    const r = L.ideaReason(ix, user, skills, legs.skill.id)
+    assert.ok(r === null || /Beine|Baut auf/.test(r), r ?? '')
+  }
+})
+
+test('Challenges: Gruppen nach Testart, Wert mit Einheit, Geräte der Übung', () => {
+  const c = (o: Partial<Challenge>): Challenge => ({ id: o.id ?? 'x', name: 'x', kind: 'max', unit: 'reps', ...o })
+  const groups = L.challengeGroups([c({ id: 'a' }), c({ id: 'b', kind: 'amrap', seconds: 60 }), c({ id: 'h', unit: 'seconds' }), c({ id: 't', kind: 'fortime', target: 100 }), c({ id: 'm', custom: true })])
+  assert.deepEqual(groups.map(g => [g.id, g.items.map(x => x.id)]), [['reps', ['a', 'b']], ['hold', ['h']], ['fortime', ['t']], ['custom', ['m']]])
+  assert.deepEqual(L.challengeValueParts(c({}), 12), { n: '12', unit: 'Wdh.' })
+  assert.deepEqual(L.challengeValueParts(c({ unit: 'seconds' }), 22), { n: '22', unit: 's' })
+  assert.deepEqual(L.challengeValueParts(c({ unit: 'seconds' }), 105), { n: '1:45', unit: 'min' })
+  const meta = JSON.parse(readFileSync(new URL('../src/seed/exercise-meta.json', import.meta.url), 'utf8')).exercises
+  assert.equal(L.exerciseEquipment(meta, 'pull-up'), 'Stange')
+  assert.equal(L.exerciseEquipment(meta, undefined), '')
 })

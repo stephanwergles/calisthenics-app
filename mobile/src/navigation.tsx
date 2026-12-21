@@ -23,10 +23,11 @@ function WebGlassButton({ icon, onPress, label }: { icon: IconName; onPress: () 
     </Pressable>
   )
 }
-function WebTabHeader({ title, syncError, search }: { title: string; syncError?: boolean; search?: { placeholder: string; onChange: (q: string) => void } }) {
+function WebTabHeader({ title, syncError, search, action }: { title: string; syncError?: boolean; search?: { placeholder: string; onChange: (q: string) => void }; action?: TabAction }) {
   return (
     <View style={{ backgroundColor: color.bg, paddingTop: 54, paddingHorizontal: 20, paddingBottom: 6, gap: 10 }}>
-      <View style={{ position: 'absolute', top: 8, right: 16 }}>
+      <View style={{ position: 'absolute', top: 8, right: 16, flexDirection: 'row', gap: 8 }}>
+        {action && <WebGlassButton icon={action.icon} label={action.label} onPress={action.onPress} />}
         <WebGlassButton icon={syncError ? 'warning' : 'user'} label={t('app.profileButton', { status: '' })} onPress={() => router.push('/profile')} />
       </View>
       <Text style={{ fontFamily: font.displayBlack, fontSize: 42, lineHeight: 44, color: color.text }}>{title.toUpperCase()}</Text>
@@ -111,10 +112,15 @@ export function CloseIfRoot() {
 
 /** Kopf der Tab-Seiten: großer iOS-Titel (Barlow Condensed), der beim Scrollen klein und sticky
     wird, rechts der Profil-Button. Die ScrollView muss das erste Element der Seite sein. */
-export function TabHeader({ title, syncError, search }: {
+/** zusätzlicher Glas-Knopf links neben dem Profil (z. B. „+“ für Cardio im Log) */
+export interface TabAction { icon: IconName; label: string; onPress: () => void }
+
+export function TabHeader({ title, syncError, search, action }: {
   title: string; syncError?: boolean
   /** native Suchleiste unter dem großen Titel */
   search?: { placeholder: string; onChange: (q: string) => void }
+  /** optional: weiterer Knopf oben rechts */
+  action?: TabAction
 }) {
   return (
     <>
@@ -132,9 +138,14 @@ export function TabHeader({ title, syncError, search }: {
         headerLargeTitleShadowVisible: false,
         headerLargeTitleStyle: { fontFamily: font.displayBlack, fontSize: 42, color: color.text },
         headerTitleStyle: { fontFamily: font.display, fontSize: 20, color: color.text },
-        ...(web ? { headerTransparent: false, header: () => <WebTabHeader title={title} syncError={syncError} search={search} /> } : {}),
+        ...(web ? { headerTransparent: false, header: () => <WebTabHeader title={title} syncError={syncError} search={search} action={action} /> } : {}),
       }} />
-      <HeaderButton icon={syncError ? 'warning' : 'user'} label={t('app.profileButton', { status: '' })} onPress={() => router.push('/profile')} />
+      {action ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button icon={sf(action.icon) as never} onPress={action.onPress} accessibilityLabel={action.label} />
+          <Stack.Toolbar.Button icon={sf(syncError ? 'warning' : 'user') as never} onPress={() => router.push('/profile')} accessibilityLabel={t('app.profileButton', { status: '' })} />
+        </Stack.Toolbar>
+      ) : <HeaderButton icon={syncError ? 'warning' : 'user'} label={t('app.profileButton', { status: '' })} onPress={() => router.push('/profile')} />}
     </>
   )
 }

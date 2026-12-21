@@ -4,7 +4,7 @@ import type { challenge as de } from '../de/challenge'
 
 export const challenge: Shape<typeof de> = {
   title: 'Challenges',
-  sub: 'Self-tests alongside your plan – they don’t count as training.',
+  sub: 'Test your max and beat your best. Your plan stays the same.',
   cardTitle: 'Challenge',
   cardSub: 'Test yourself: as many as possible, for time or in one set.',
   cardBest: 'Last: {name} · {value}',
@@ -72,4 +72,17 @@ export const challenge: Shape<typeof de> = {
   deleteChallengeTitle: 'Delete {name}?',
   deleteChallengeMessage: 'The challenge disappears from the list. Past attempts stay in your log.',
   created: 'Challenge created',
+  /* redesign */
+  group: { reps: 'Max reps', hold: 'Holds', fortime: 'For time', custom: 'Your own' },
+  lastAttempt: 'Last {ago}',
+  newChallenge: 'New challenge',
+  bestNone: 'No personal best yet.',
+  bestNoneSub: 'Your first attempt sets it.',
+  bestOn: 'on {date}',
+  beforeAttempt: 'Before you start',
+  warmup: 'Warm up first, 2–3 easy sets',
+  notCounted: 'Doesn’t count as training',
+  flowTap: 'Countdown, then you count by tapping the screen.',
+  flowHold: 'Countdown, then the clock runs until you stop.',
+  startAttempt: 'Start attempt',
 }

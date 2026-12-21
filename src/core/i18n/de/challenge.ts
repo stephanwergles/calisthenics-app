@@ -1,7 +1,7 @@
 /* Deutsch: challenge */
 export const challenge = {
   title: 'Challenges',
-  sub: 'Selbsttests neben dem Plan – zählen nicht ins Training.',
+  sub: 'Teste dein Maximum und schlag deinen Bestwert. Dein Plan bleibt unverändert.',
   cardTitle: 'Challenge',
   cardSub: 'Teste dich: so viele wie möglich, auf Zeit oder am Stück.',
   cardBest: 'Zuletzt: {name} · {value}',
@@ -69,4 +69,17 @@ export const challenge = {
   deleteChallengeTitle: '{name} löschen?',
   deleteChallengeMessage: 'Die Challenge verschwindet aus der Liste. Bisherige Versuche bleiben im Log.',
   created: 'Challenge angelegt',
+  /* Umbau nach den Entwürfen */
+  group: { reps: 'Max. Wiederholungen', hold: 'Halten', fortime: 'Auf Zeit', custom: 'Eigene' },
+  lastAttempt: 'Zuletzt {ago}',
+  newChallenge: 'Neue Challenge',
+  bestNone: 'Noch kein Bestwert.',
+  bestNoneSub: 'Dein erster Versuch setzt ihn.',
+  bestOn: 'am {date}',
+  beforeAttempt: 'Vor dem Versuch',
+  warmup: 'Vorher aufwärmen, 2–3 leichte Sätze',
+  notCounted: 'Zählt nicht ins Training',
+  flowTap: 'Countdown, dann zählst du per Tipp auf den Bildschirm.',
+  flowHold: 'Countdown, dann läuft die Uhr, bis du stoppst.',
+  startAttempt: 'Versuch starten',
 }
