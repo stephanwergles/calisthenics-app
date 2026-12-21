@@ -1,4 +1,4 @@
-/* Profil › KI-Coach: Einwilligung (mit Text, wohin die Daten gehen), selbst übernehmen, ausschalten.
+/* Profil › KI-Coach: Einwilligung (mit Text, wohin die Daten gehen), Pläne automatisch übernehmen, ausschalten.
    Dieselbe Seite dient im Onboarding als letzter Schritt (`next`). */
 import { useState } from 'react'
 import { Switch } from 'react-native'
@@ -49,7 +49,8 @@ export function CoachSettings({ next }: { next?: { onDone: () => void; onSkip: (
             onValueChange={on => change(p => { const { confirmPlans: _, ...rest } = p; return on ? rest : { ...rest, confirmPlans: true } })} />
         ) },
       ]} />
-      <Button icon="sync" title={coach.busy ? tr('coach.running') : tr('coach.replan')} busy={coach.busy} disabled={!profile.days.length} onPress={coach.run} />
+      <Button icon="sync" title={!coach.busy ? tr('coach.replan') : tr(coach.report ? 'coach.running' : 'coach.runningFirst')} busy={coach.busy} disabled={!profile.days.length} onPress={coach.run} />
+      {coach.busy && <Text variant="muted">{tr('coach.runningSub')}</Text>}
       <Text variant="muted">{tr('coach.how')}</Text>
       <Button variant="ghost" icon="privacy" title={tr('common.privacy')} onPress={openPrivacy} />
       <Button variant="danger" icon="close" title={tr('coach.turnOff')} busy={busy} onPress={() => void set(false)} />
