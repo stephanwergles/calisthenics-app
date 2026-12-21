@@ -1,7 +1,7 @@
 /* Trainingslogik der v2-App – rein funktional, ohne React, DOM oder Speicher.
    Die Oberfläche ruft diese Funktionen auf; getestet wird direkt mit node --test. */
 import type {
-  Activity, Catalog, Challenge, ChallengeId, Equipment, Exercise, ExerciseId, Plan, Profile, Progression, ProgressionId, Region, Session, SetLog,
+  Activity, Block, Catalog, Challenge, ChallengeId, Equipment, Exercise, ExerciseId, Plan, Profile, Progression, ProgressionId, Region, Session, SetLog,
   Skill, SkillId, Target, UserState, Weekday, Workout, WorkoutId, Circuit, CircuitId, CircuitResult, GeneratedPlan, GeneratorInput, SplitTemplate, Phase, PhaseKind, Tendon, ExerciseMeta, Template, MuscleArea, BodyArea, Pattern, SlotGoal, CoachReport,
 } from '../domain/model.ts'
 import { assignThemes, restDays, usable } from '../domain/generator.ts'
@@ -1603,4 +1603,167 @@ export function summaryVerdict(sum: SessionSummary, stages: StageMove[] = []) {
   ]
   const strong = sum.records.length > 0 || stages.some(x => x.unlocked) || (up.length > 0 && up.length * 2 >= sum.compare.length)
   return { strong, up, top: up.slice(0, 3), others: [...up.slice(3), ...rest], line: parts.length ? `${parts.join(', ')}.` : null }
+}
+
+/* ── Skills & Log (Umbau nach den Entwürfen, Gruppe C) ───────────────────── */
+
+/** Reihenfolge der Liste „Alle Skills“: Ziele stehen an ihrem normalen Platz (markiert), nicht vorangestellt –
+    begonnene nach Fortschritt, dann die realistischsten, erreichte am Ende */
+export function skillListOrder(cards: SkillCard[]): SkillCard[] {
+  const rank = (c: SkillCard) => (c.reached ? 2 : c.started ? 0 : 1)
+  return [...cards].sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? b.share - a.share : b.score - a.score))
+}
+
+/** Grund zu einem Zielvorschlag, der den Stand nicht wiederholt (der steht darüber): was noch fehlt,
+    worauf er aufbaut, welche Körperregion er zu den Zielen ergänzt – sonst null (die Oberfläche
+    nimmt dann den Kurztext des Skills) */
+export function ideaReason(ix: Index, user: UserState, skills: Skill[], skill: SkillId, meta?: Record<string, ExerciseMeta>): string | null {
+  const c = skillChoices(ix, user, skills, meta).find(x => x.skill === skill)
+  if (!c) return null
+  if (c.missing.length) return t('skills.reason.missing', { list: c.missing.join(', ') })
+  const after = c.after && skills.find(s => s.id === c.after)?.name
+  if (after) return t('skills.reason.after', { name: after })
+  const goals = profileOf(ix, user).goals
+  const regionOf = (id: SkillId) => ix.progressions.get(skills.find(s => s.id === id)?.targets[0] ?? '')?.region
+  const own = regionOf(skill)
+  if (!goals.length || !own || goals.some(g => regionOf(g) === own)) return null
+  return t(`skills.reason.complements.${own}` as Key)
+}
+
+/** Wochentage, an denen eine Leiter laut Wochenplan trainiert wird (Montag zuerst) */
+export function progressionDays(ix: Index, pid: ProgressionId): Weekday[] {
+  return WEEK_ORDER.filter(d => {
+    const w = ix.catalog.weekplan[d]
+    return !!w && !!ix.workouts.get(w)?.slots.some(sl => sl.progression === pid)
+  })
+}
+/** nächster Plantag einer Leiter ab heute (heute eingeschlossen); null, wenn sie in keinem geplanten Workout steht */
+export function nextProgressionDay(ix: Index, pid: ProgressionId, today: string): { date: string; weekday: Weekday; today: boolean } | null {
+  const days = new Set(progressionDays(ix, pid))
+  for (let i = 0; i < 7; i++) {
+    const date = addDays(today, i), weekday = weekdayOf(date)
+    if (days.has(weekday)) return { date, weekday, today: i === 0 }
+  }
+  return null
+}
+
+/** Beste Einheit einer Stufe (größter Gegenwert, Zusatzgewicht eingerechnet) mit dem Abstand jedes Satzes
+    zur Freischalt-Schwelle – „Beste Einheit: noch 3 Wdh. bis zum Ziel“, Sätze „5 5 4+1 5 3+2“.
+    `gap` zählt nur die vorgegebenen Sätze; ohne Schwelle (manuelle Freischaltung) ist jeder Abstand 0. */
+export function bestSessionGap(sessions: Session[], exercise: Exercise, target: Target, next?: Target, base: number = BODYWEIGHT.fallback):
+  { date: string; sets: { value: number; weightKg?: number; gap: number }[]; gap: number } | null {
+  const all = sessions.filter(s => !s.deleted).map(s => ({ date: s.date, sets: setsOf(s, exercise.id) })).filter(x => x.sets.length)
+  if (!all.length) return null
+  const score = (sets: SetLog[]) => setsScore(sets, exercise.unit, base)
+  const best = all.reduce((a, b) => (score(b.sets) > score(a.sets) ? b : a))
+  const sets = best.sets.map((x, i) => ({
+    value: x.value, ...(x.weightKg ? { weightKg: x.weightKg } : {}),
+    gap: i >= target.sets || target.unlockAt == null || meetsUnlock(x, target, next) ? 0 : target.unlockAt - x.value,
+  }))
+  return { date: best.date, sets, gap: sets.reduce((n, x) => n + x.gap, 0) }
+}
+
+/** Stufen, die eine Einheit freigeschaltet hat: mit ihr ist die Freischalt-Regel erfüllt, ohne sie nicht
+    („Stufe 3 frei“ im Log) */
+export function sessionUnlocks(ix: Index, sessions: Session[], s: Session): { pid: ProgressionId; next: Exercise; stage: number }[] {
+  const before = sessions.filter(x => !x.deleted && x.date <= s.date && x.id !== s.id)
+  const upTo = [...before, s]
+  const out: { pid: ProgressionId; next: Exercise; stage: number }[] = []
+  for (const id of new Set(s.sets.map(x => x.exercise))) {
+    for (const p of ix.progressions.values()) {
+      const i = p.steps.findIndex(st => st.exercise === id)
+      if (i < 0) continue
+      const st = p.steps[i], nx = p.steps[i + 1]
+      const next = nx && ix.exercises.get(nx.exercise)
+      if (next && readyToProgress(upTo, id, st.target, nx.target) && !readyToProgress(before, id, st.target, nx.target)) out.push({ pid: p.id, next, stage: i + 2 })
+      break
+    }
+  }
+  return out
+}
+
+/** Rückblick eines Monats für die Zeile unter dem Kalender: neue Bestwerte und freigeschaltete Stufen
+    (`skip` = laufende Einheit, sie zählt erst mit „Fertig“) */
+export function monthHighlights(ix: Index, sessions: Session[], month: string, user?: UserState, skip?: string): { records: number; unlocks: number } {
+  return sessions.filter(s => !s.deleted && s.id !== skip && s.date.startsWith(month) && isTrained(s)).reduce((acc, s) => ({
+    records: acc.records + sessionSummary(ix, sessions, s, user).records.length,
+    unlocks: acc.unlocks + sessionUnlocks(ix, sessions, s).length,
+  }), { records: 0, unlocks: 0 })
+}
+
+/** Kopf einer Woche im Log: „14.–20. Dez.“ bzw. „30. Nov. – 6. Dez.“ (Montag übergeben) */
+export function fmtWeekRange(monday: string): string {
+  const sun = addDays(monday, 6)
+  const day = (d: string) => String(Number(d.slice(8, 10)))
+  const full = (d: string) => new Date(`${d}T12:00`).toLocaleDateString(intl(), { day: 'numeric', month: 'short' })
+  if (monday.slice(5, 7) !== sun.slice(5, 7)) return `${full(monday)} – ${full(sun)}`
+  return intl().startsWith('de') ? `${day(monday)}.–${full(sun)}` : `${full(monday)}–${day(sun)}`
+}
+
+/** Sätze einer (laufenden) Einheit: eingetragen und geplant, ruhende Übungen nicht mitgezählt –
+    „Läuft · 1 von 33 Sätzen“ */
+export function sessionSetProgress(ix: Index, user: UserState, sessions: Session[], s: Session, meta?: Record<ExerciseId, ExerciseMeta>): { done: number; planned: number } {
+  const slots = workoutSlots(ix, s.workout, user, s, sessions, s.date, { meta }).filter(v => v.state !== 'paused')
+  return { done: s.sets.length, planned: Math.max(s.sets.length, slots.reduce((n, v) => n + Math.max(v.planned, v.sets.length), 0)) }
+}
+
+/** Geräte einer Übung als kurze Zeile („Stange“, „Barren“) – erste Alternative, Boden und Wand zählen nicht */
+export function exerciseEquipment(meta: Record<string, ExerciseMeta> | undefined, exercise: ExerciseId | undefined): string {
+  const alt = exercise ? meta?.[exercise]?.equipment?.[0] ?? [] : []
+  return alt.filter((e): e is keyof typeof EQUIPMENT_LABEL => e in EQUIPMENT_LABEL).map(e => EQUIPMENT_LABEL[e]).join(', ')
+}
+
+/** Challenges nach Testart: Wiederholungen (am Stück oder in einer Zeit), Halten, auf Zeit – eigene als eigene Gruppe */
+export type ChallengeGroup = 'reps' | 'hold' | 'fortime' | 'custom'
+export function challengeGroups(list: Challenge[]): { id: ChallengeGroup; items: Challenge[] }[] {
+  const of = (c: Challenge): ChallengeGroup => (c.custom ? 'custom' : c.kind === 'fortime' ? 'fortime' : c.unit === 'seconds' ? 'hold' : 'reps')
+  return (['reps', 'hold', 'fortime', 'custom'] as const).map(id => ({ id, items: list.filter(c => of(c) === id) })).filter(g => g.items.length)
+}
+/** Wert einer Challenge als Zahl und Einheit (Einheit klein daneben): „12“ „Wdh.“ · „22“ „s“ · „1:45“ „min“ */
+export function challengeValueParts(c: Challenge, value: number): { n: string; unit: string } {
+  if (!challengeMeasuresTime(c)) return { n: fmtNum(value), unit: t('logic.unitReps').trim() }
+  const sec = Math.round(value)
+  return sec < 60 ? { n: String(sec), unit: 's' } : { n: fmtClock(sec), unit: 'min' }
+}
+
+/** Übungen einer vergangenen Einheit für die Einheiten-Ansicht, nach Block gruppiert (Reihenfolge
+    der Einheit): Stufe damals mit Vorgabe („Stufe 2/5“, „3 × 8–15 s“), Stand zur Freischaltung mit
+    den Einheiten bis zu diesem Tag („Noch 1× bis Stufe 3“), Vergleich zum letzten Mal (Summe,
+    Zusatzgewicht eingerechnet) und der Satz mit neuem Bestwert (Index, sonst -1). */
+export interface SessionExerciseRow {
+  exercise: Exercise; sets: SetLog[]; block: Block
+  stage: string | null; goal: string; status: StageStatus | null
+  delta: number | null; weighted: boolean; recordSet: number
+}
+export function sessionExerciseRows(ix: Index, sessions: Session[], s: Session, user?: UserState): { block: Block; rows: SessionExerciseRow[] }[] {
+  const w = ix.workouts.get(s.workout)
+  const sum = sessionSummary(ix, sessions, s, user)
+  const upTo = sessions.filter(x => !x.deleted && x.date <= s.date)
+  const groups: { block: Block; rows: SessionExerciseRow[] }[] = []
+  for (const { exercise, sets } of sessionExercises(ix, s)) {
+    // Leiter des Satzes; fehlt sie (ältere Daten), die Leiter mit der Übung – bevorzugt aus dem Workout
+    const has = (id?: ProgressionId) => !!id && !!ix.progressions.get(id)?.steps.some(st => st.exercise === exercise.id)
+    const pid = [sets[0]?.progression, ...(w?.slots.map(sl => sl.progression) ?? []), ...ix.progressions.keys()].find(has)
+    const p = pid ? ix.progressions.get(pid) : undefined
+    const i = p ? p.steps.findIndex(st => st.exercise === exercise.id) : -1
+    const block: Block = w?.slots.find(sl => sl.progression === pid)?.block ?? 'extra'
+    const target = i >= 0 ? p!.steps[i].target : undefined
+    // Einheit nur, wenn die Vorgabe keine eigene hat („4 × 6–8“ → „4 × 6–8 Wdh.“, „3 × 8–15 s“ bleibt)
+    const goal = !target ? '' : /\d$/.test(target.label) ? `${target.label}${exercise.unit === 'seconds' ? ' s' : t('logic.unitReps')}` : target.label
+    const step = p && i >= 0 && p.steps.length > 1 ? {
+      index: i, total: p.steps.length, exercise, target: target!,
+      next: p.steps[i + 1] ? ix.exercises.get(p.steps[i + 1].exercise) : undefined, nextTarget: p.steps[i + 1]?.target,
+    } : null
+    const c = sum.compare.find(x => x.exercise.id === exercise.id)
+    const rec = sum.records.find(r => r.exercise.id === exercise.id && r.kind === 'reps')
+    const row: SessionExerciseRow = {
+      exercise, sets, block, stage: step ? t('logic.stage', { i: i + 1, n: step.total }) : null, goal,
+      status: step?.next ? stageStatus(upTo, step) : null,
+      delta: c ? Math.round((c.now - c.before) * 10) / 10 : null, weighted: !!c?.weighted,
+      recordSet: rec ? sets.findIndex(x => x.value === rec.value) : -1,
+    }
+    const g = groups.find(x => x.block === block)
+    if (g) g.rows.push(row); else groups.push({ block, rows: [row] })
+  }
+  return groups
 }

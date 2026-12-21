@@ -33,6 +33,7 @@ const ICONS = {
   timer: { ios: 'timer', android: 'timer' },
   note: { ios: 'text.bubble', android: 'chat' },
   lock: { ios: 'lock.fill', android: 'lock' },
+  unlock: { ios: 'lock.open.fill', android: 'lock_open' },
   trophy: { ios: 'trophy.fill', android: 'emoji_events' },
   list: { ios: 'list.bullet', android: 'list' },
   skip: { ios: 'forward.end', android: 'skip_next' },

@@ -1,8 +1,9 @@
-/* Tag im Verlauf (Route day/[id], Param-Format in ./params): eine Einheit mit Kennzahlen,
-   Bestwerten, jeder Übung mit Stufe, Sätzen, Notizen und Vergleich – oder ein Cardio-Eintrag – oder
-   ein leerer Tag mit „Cardio eintragen“. Löschen mit Rückfrage; Einheiten nur als Lösch-Markierung.
-   (Web: DaySheet in HistoryView) */
-import { useMemo } from 'react'
+/* Tag im Verlauf (Route day/[id], Param-Format in ./params): eine Einheit – Datum als Eyebrow,
+   Workout als Titel, Kennzahlen ohne Kacheln, Bestwerte als „7 → 8 Wdh.“, Übungen nach Block mit
+   Sätzen, Vergleich zum letzten Mal und Stand der Stufe, Vor- und Nachbereitung – oder ein
+   Cardio-Eintrag – oder ein leerer Tag mit „Cardio eintragen“. Löschen steht im ⋯-Menü (mit
+   Rückfrage; Einheiten nur als Lösch-Markierung). (Web: DaySheet in HistoryView) */
+import { Fragment, useMemo } from 'react'
 import { View } from 'react-native'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import * as L from '@lever/core/logic.ts'
@@ -11,9 +12,10 @@ import type { Activity, RoutineItem, Session, SetLog } from '@lever/domain/model
 import type { Training } from '@lever/core/useTraining.ts'
 import { useApp } from '@/state/app'
 import { CloseButton, stackScreenOptions } from '@/navigation'
-import { Button, color, font, Icon, ListGroup, radius, SheetScreen, Text, type ListRowProps } from '@/ui'
+import { activityIcon, Button, color, font, Icon, ListGroup, SectionTitle, SheetScreen, Text, type ListRowProps } from '@/ui'
+import { MoreMenu } from '@/screens/skills/shared'
 import { parseDayParam } from './params'
-import { NoteLine, SetChips, StatTiles } from './parts'
+import { NoteLine } from './parts'
 import { confirmRemoveActivity, confirmRemoveSession } from './actions'
 
 export function Day() {
@@ -26,12 +28,23 @@ export function Day() {
     : empty ? t.sessions.find(x => x.date === empty && L.isTrained(x)) : undefined
   const activity = item?.kind === 'activity' ? t.activities.find(x => x.id === item.id)
     : empty ? t.activities.find(x => x.date === empty) : undefined
+  const shown = session && L.isTrained(session) && !session.deleted ? 'session' : activity ? 'activity' : null
+  const remove = async () => {
+    const ok = shown === 'session' ? await confirmRemoveSession(t, session!) : await confirmRemoveActivity(t, activity!)
+    if (ok) router.back()
+  }
   return (
     <>
       <Stack.Screen options={{ ...stackScreenOptions, headerShown: true }} />
-      <CloseButton />
-      {session && L.isTrained(session) ? <SessionDetail t={t} s={session} />
-        : activity ? <ActivityDetail t={t} a={activity} />
+      {shown
+        ? <MoreMenu label={tr('history.more')} close={() => router.dismiss()} items={[
+            ...(shown === 'activity' && activity!.kind !== 'challenge'
+              ? [{ title: tr('history.editActivity'), icon: 'edit' as const, onPress: () => router.push({ pathname: '/activity', params: { date: activity!.date, id: activity!.id, from: 'day' } }) }] : []),
+            { title: shown === 'session' ? tr('history.deleteSession') : tr('history.deleteActivity'), icon: 'trash' as const, destructive: true, onPress: () => void remove() },
+          ]} />
+        : <CloseButton />}
+      {shown === 'session' ? <SessionDetail t={t} s={session!} />
+        : shown === 'activity' ? <ActivityDetail a={activity!} />
         : empty ? <EmptyDay date={empty} />
         : <SheetScreen><Text variant="muted" style={{ paddingTop: 24, textAlign: 'center' }}>{tr('history.notFound')}</Text></SheetScreen>}
     </>
@@ -54,144 +67,223 @@ function EmptyDay({ date }: { date: string }) {
     ] : []),
   ]
   return (
-    <SheetScreen title={L.fmtDate(date)} sub={planned && past ? tr('history.missedPlanned', { name: planned.name }) : tr('history.restDay')}>
-      <View style={{ gap: 6 }}>
-        <Text variant="title" style={{ fontSize: 22 }}>{past ? tr('history.restNothing') : tr('history.restTitle')}</Text>
-        <Text variant="muted">{today || !past ? tr('history.restText') : tr('history.restTextPast')}</Text>
-      </View>
+    <SheetScreen>
+      <Head eyebrow={L.fmtLongDate(date)} title={past ? tr('history.restNothing') : tr('history.restTitle')}
+        sub={planned && past ? tr('history.missedPlanned', { name: planned.name }) : tr('history.restDay')} />
+      <Text variant="muted">{today || !past ? tr('history.restText') : tr('history.restTextPast')}</Text>
       {rows.length > 0 && <ListGroup rows={rows} />}
     </SheetScreen>
   )
 }
 
-function ActivityDetail({ t, a }: { t: Training; a: Activity }) {
+/** Kopf: Datum als Eyebrow, Titel groß */
+function Head({ eyebrow, title, sub, icon }: { eyebrow: string; title: string; sub?: string; icon?: React.ComponentProps<typeof Icon>['name'] }) {
+  return (
+    <View style={{ gap: 4 }}>
+      <Text variant="eyebrow" style={{ fontSize: 11 }}>{eyebrow}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Text variant="display" accessibilityRole="header" style={{ flexShrink: 1 }}>{title}</Text>
+        {icon && <Icon name={icon} size={22} color={color.text} />}
+      </View>
+      {sub ? <Text variant="muted">{sub}</Text> : null}
+    </View>
+  )
+}
+
+/** Kennzahl ohne Kachel: große Zahl (Einheit klein dahinter), Beschriftung, optional Zusatz */
+function Fact({ parts, label, extra, flex = 1 }: { parts: [string, string?][]; label: string; extra?: React.ReactNode; flex?: number }) {
+  return (
+    <View style={{ flex, gap: 2 }} accessible accessibilityLabel={`${parts.map(p => p.join(' ')).join(' ')} ${label}`}>
+      <Text>
+        {parts.map(([n, u], i) => (
+          <Fragment key={i}>
+            <Text style={{ fontFamily: font.display, fontSize: 34, lineHeight: 38, color: color.text }}>{n}</Text>
+            {u ? <Text style={{ fontFamily: font.display, fontSize: 18, color: color.text }}>{` ${u}${i < parts.length - 1 ? ' ' : ''}`}</Text> : null}
+          </Fragment>
+        ))}
+      </Text>
+      <Text variant="small" style={{ fontSize: 13 }}>{label}</Text>
+      {extra}
+    </View>
+  )
+}
+
+function ActivityDetail({ a }: { a: Activity }) {
   const facts = L.fmtActivity(a)
   return (
-    <SheetScreen title={L.activityTitle(a)} sub={L.fmtDate(a.date)}
-      footer={
-        <>
-          {/* Challenge-Versuche bearbeitet man nicht im Cardio-Sheet – stattdessen zur Challenge */}
-          {a.kind === 'challenge' && a.challenge
-            ? <Button icon="flame" block title={tr('challenge.title')} onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: a.challenge! } })} />
-            : <Button icon="edit" block title={tr('history.editActivity')} onPress={() => router.push({ pathname: '/activity', params: { date: a.date, id: a.id, from: 'day' } })} />}
-          <Button variant="danger" icon="trash" block title={tr('history.deleteActivity')} onPress={async () => { if (await confirmRemoveActivity(t, a)) router.back() }} />
-        </>
-      }>
+    <SheetScreen footer={a.kind === 'challenge' && a.challenge
+      // Challenge-Versuche bearbeitet man nicht im Cardio-Sheet – stattdessen zur Challenge
+      ? <Button icon="flame" block title={tr('challenge.title')} onPress={() => router.push({ pathname: '/challenges/[id]', params: { id: a.challenge! } })} />
+      : undefined}>
+      <Head eyebrow={L.fmtLongDate(a.date)} title={L.activityTitle(a)} icon={activityIcon(a.kind)} />
       {facts ? <Text variant="title" style={{ fontSize: 24, lineHeight: 26 }}>{facts}</Text> : null}
       {a.note ? <NoteLine text={a.note} /> : null}
     </SheetScreen>
   )
 }
 
+/** Trennlinie zwischen Zeilen (ohne Karten, wie im Entwurf) */
+const Rule = () => <View style={{ height: 1, backgroundColor: color.line }} />
+
 function SessionDetail({ t, s }: { t: Training; s: Session }) {
   const locale = getLocale()
   const w = t.ix.workouts.get(s.workout)
   const sum = useMemo(() => L.sessionSummary(t.ix, t.sessions, s, t.state), [t.ix, t.sessions, s, t.state, locale])
-  const rows = useMemo(() => L.sessionExercises(t.ix, s), [t.ix, s, locale])
+  const groups = useMemo(() => L.sessionExerciseRows(t.ix, t.sessions, s, t.state), [t.ix, t.sessions, s, t.state, locale])
   const h = Math.floor(sum.durationSec / 3600), m = Math.round((sum.durationSec % 3600) / 60)
-  const stepOf = (x: SetLog) => {
-    const p = t.ix.progressions.get(x.progression)
-    const i = p?.steps.findIndex(st => st.exercise === x.exercise) ?? -1
-    return p && p.steps.length > 1 && i >= 0 ? tr('logic.stage', { i: i + 1, n: p.steps.length }) : null
+  const routine = (items: RoutineItem[]) => {
+    const list = items.filter(it => !it.cardio)
+    return list.length ? { done: list.filter(it => s.routineDone.includes(it.id)).length, n: list.length } : null
   }
-  const routine = (items: RoutineItem[]) => items.filter(it => !it.cardio).length
-    ? `${items.filter(it => !it.cardio && s.routineDone.includes(it.id)).length}/${items.filter(it => !it.cardio).length}` : null
-  const warm = w ? routine(w.warmup) : null, cool = w ? routine(w.cooldown) : null
+  const prep = w ? [{ title: tr('history.warmupRow'), r: routine(w.warmup) }, { title: tr('history.cooldownRow'), r: routine(w.cooldown) }].filter(x => x.r) : []
   const skipped = s.skipped.map(id => t.ix.exercises.get(id)?.name).filter(Boolean)
-  const repsDelta = sum.repsDelta ? `${sum.repsDelta > 0 ? '+' : '−'}${Math.abs(sum.repsDelta)}` : null
+  const records = sum.records
 
   return (
-    <SheetScreen title={w ? w.focus : s.workout} sub={`${L.fmtDate(s.date)}${w ? ` · ${w.name}` : ''}`}
-      footer={<Button variant="danger" icon="trash" block title={tr('history.deleteSession')} onPress={async () => { if (await confirmRemoveSession(t, s)) router.back() }} />}>
-      <StatTiles items={[
-        { value: sum.durationSec ? (h ? `${h}:${String(m).padStart(2, '0')}` : String(m)) : '–', label: h ? tr('history.hours') : tn('history.minutes', m) },
-        { value: String(sum.sets), label: tn('history.setsLabel', sum.sets) },
-        {
-          value: String(sum.reps), label: tr('history.repsLabel'),
-          a11y: `${sum.reps} ${tr('history.repsLabel')}${repsDelta ? `, ${repsDelta}` : ''}`,
-          extra: repsDelta ? <Text style={{ fontFamily: font.bodyBold, fontSize: 12, color: (sum.repsDelta ?? 0) > 0 ? color.accent : color.text }}> · {repsDelta}</Text> : null,
-        },
-      ]} />
+    <SheetScreen>
+      <Head eyebrow={L.fmtLongDate(s.date)} title={w?.name ?? s.workout} />
+
+      {/* Kennzahlen ohne Kacheln */}
+      <View style={{ flexDirection: 'row', gap: 16 }}>
+        <Fact flex={1.3} label={tr('history.duration')}
+          parts={!sum.durationSec ? [['–']] : h ? [[String(h), 'h'], [String(m), 'min']] : [[String(m), 'min']]} />
+        <Fact flex={0.8} label={tn('history.setsLabel', sum.sets)} parts={[[String(sum.sets)]]} />
+        <Fact flex={1.2} label={tr('history.repsLong')} parts={[[String(sum.reps)]]}
+          extra={sum.repsDelta ? <Text style={{ fontFamily: font.bodySemi, fontSize: 13, color: color.text }}>{tr('history.repsToLast', { delta: L.fmtAmount(sum.repsDelta, 'reps', { signed: true }).replace(/\s.*$/, '') })}</Text> : null} />
+      </View>
       {s.note ? <NoteLine text={s.note} /> : null}
 
       {(s.circuits?.length ?? 0) > 0 && (
-        <View style={{ gap: 8, marginTop: 6 }}>
-          <Text variant="title" accessibilityRole="header">{tr('circuit.section')}</Text>
+        <View>
+          <SectionTitle title={tr('circuit.section')} />
           {L.sessionCircuits(t.ix, s).map(c => (
-            <View key={c.id} accessible accessibilityLabel={`${c.name}, ${c.result}`}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 16, borderCurve: 'continuous', backgroundColor: color.card, borderWidth: 1, borderColor: color.line }}>
-              <Icon name="sync" size={20} color={color.accent} />
-              <View style={{ flex: 1, gap: 1 }}>
-                <Text variant="label">{c.name}</Text>
-                {c.items ? <Text variant="small">{c.items}</Text> : null}
+            <Fragment key={c.id}>
+              <Rule />
+              <View accessible accessibilityLabel={`${c.name}, ${c.result}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}>
+                <Icon name="sync" size={18} color={color.muted} />
+                <View style={{ flex: 1, gap: 1 }}>
+                  <Text variant="label">{c.name}</Text>
+                  {c.items ? <Text variant="small">{c.items}</Text> : null}
+                </View>
+                <Text variant="num" style={{ fontSize: 22 }}>{c.result}</Text>
               </View>
-              <Text variant="num" style={{ fontSize: 22, color: color.accent }}>{c.result}</Text>
-            </View>
+            </Fragment>
           ))}
         </View>
       )}
 
-      {sum.records.length > 0 && (
-        <View style={{ gap: 8, marginTop: 6 }}>
-          <Text variant="title" accessibilityRole="header">{tr('history.records')}</Text>
-          {sum.records.map(r => {
-            const text = r.kind === 'weight'
-              ? (r.before ? tr('history.recordWeight', { value: r.value, before: r.before }) : tr('history.recordWeightFirst', { value: r.value }))
-              : tr('history.recordBest', { value: r.value, unit: r.exercise.unit === 'seconds' ? ' s' : '', before: String(r.before) })
+      {/* Bestwerte: vorher → jetzt, der neue Wert in Volt */}
+      {records.length > 0 && (
+        <View>
+          <Header title={tr('history.records')} right={tr('history.bestSetHead')} />
+          {records.map(r => {
+            const unit = r.kind === 'weight' ? 'kg' : r.exercise.unit === 'seconds' ? 's' : tr('logic.unitReps').trim()
+            const fmt = (v: number) => (r.kind === 'weight' ? `+${L.fmtNum(v)}` : L.fmtNum(v))
             return (
-              <View key={`${r.exercise.id}-${r.kind}`} accessible accessibilityLabel={`${r.exercise.name}, ${text}`}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 16, borderCurve: 'continuous', backgroundColor: color.accentDim, borderWidth: 1, borderColor: color.accentLine }}>
-                <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' }}>
-                  <Icon name="trophy" size={20} color={color.onAccent} />
+              <Fragment key={`${r.exercise.id}-${r.kind}`}>
+                <Rule />
+                <View accessible accessibilityLabel={`${r.exercise.name}, ${fmt(r.value)} ${unit}, ${tr('history.recordA11y', { before: `${fmt(r.before)} ${unit}` })}`}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingVertical: 10 }}>
+                  <Text variant="label" style={{ flex: 1 }}>{r.exercise.name}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+                    {r.before ? <>
+                      <Text style={{ fontFamily: font.display, fontSize: 22, color: color.muted }}>{fmt(r.before)}</Text>
+                      <Icon name="arrowRight" size={12} color={color.muted} />
+                    </> : null}
+                    <Text style={{ fontFamily: font.display, fontSize: 22, color: color.accent }}>{fmt(r.value)}</Text>
+                    <Text style={{ fontFamily: font.bodySemi, fontSize: 12, color: color.muted }}>{unit}</Text>
+                  </View>
                 </View>
-                <View style={{ flex: 1, gap: 1 }}>
-                  <Text variant="label">{r.exercise.name}</Text>
-                  <Text variant="small">{text}</Text>
-                </View>
-                <Text variant="num" style={{ fontSize: 26, color: color.accent }}>{r.kind === 'weight' ? `+${r.value}` : r.value}</Text>
-              </View>
+              </Fragment>
             )
           })}
+          <Rule />
         </View>
       )}
 
-      {rows.length > 0 ? (
-        <View style={{ gap: 8, marginTop: 6 }}>
-          <Text variant="title" accessibilityRole="header">{tr('history.exercises')}</Text>
-          {rows.map(r => {
-            const c = sum.compare.find(x => x.exercise.id === r.exercise.id)
-            const d = c ? c.now - c.before : null
-            const step = stepOf(r.sets[0])
-            const dText = d !== null ? `${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d)}` : null
-            return (
-              <View key={r.exercise.id} style={{ gap: 8, paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.xl, borderCurve: 'continuous', backgroundColor: 'rgba(255,255,255,0.04)', borderWidth: 1, borderColor: color.glassLine }}>
-                <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text variant="label" style={{ fontSize: 15.5 }}>{r.exercise.name}</Text>
-                    {c?.weighted ? <Text variant="small">{tr('coach.weighted')}</Text> : null}
-                    {step ? <Text style={{ fontFamily: font.bodySemi, fontSize: 12, letterSpacing: 0.7, textTransform: 'uppercase', color: color.muted }}>{step}</Text> : null}
-                  </View>
-                  {dText ? (
-                    <Text variant="num" accessibilityLabel={`${tr('history.sinceLast')}: ${dText}`} style={{ fontSize: 17, lineHeight: 20, color: d! > 0 ? color.accent : color.muted }}>{dText}</Text>
-                  ) : null}
-                </View>
-                <SetChips sets={r.sets} seconds={r.exercise.unit === 'seconds'} />
-                {L.notesOf(r.sets).map(n => <NoteLine key={n.set} size="sm" text={tr('history.setNote', { n: n.set, note: n.note })} />)}
-              </View>
-            )
-          })}
+      {/* Übungen nach Block */}
+      {groups.length > 0 ? (
+        <View>
+          <Header title={tr('history.exercises')} right={tr('history.sumToLast')} />
+          {groups.map(g => (
+            <View key={g.block} style={{ marginTop: 6 }}>
+              <Text variant="eyebrow" style={{ fontSize: 11, paddingVertical: 8 }}>{L.BLOCK_LABEL[g.block]}</Text>
+              {g.rows.map(r => <ExerciseRow key={r.exercise.id} r={r} />)}
+              <Rule />
+            </View>
+          ))}
         </View>
       ) : (
         <Text variant="muted" style={{ textAlign: 'center', paddingVertical: 12 }}>{tr('history.noSets', { extra: sum.durationSec ? tr('history.noSetsTimeOnly') : '' })}</Text>
       )}
 
-      {(skipped.length > 0 || warm || cool) && (
-        <View style={{ gap: 4, marginTop: 6 }}>
-          {warm ? <Text variant="body">{tr('history.warmup', { n: warm })}</Text> : null}
-          {cool ? <Text variant="body">{tr('history.cooldown', { n: cool })}</Text> : null}
-          {skipped.length > 0 ? <Text variant="muted">{tr('history.skipped', { list: skipped.join(', ') })}</Text> : null}
+      {prep.length > 0 && (
+        <View>
+          <SectionTitle title={tr('history.prep')} />
+          {prep.map(x => (
+            <Fragment key={x.title}>
+              <Rule />
+              <View accessible accessibilityLabel={`${x.title}, ${tr('history.routineOf', { done: x.r!.done, n: x.r!.n })}`}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 }}>
+                <Icon name={x.r!.done >= x.r!.n ? 'checkCircle' : 'circle'} size={20} color={x.r!.done >= x.r!.n ? color.done : color.muted} />
+                <Text variant="label" style={{ flex: 1 }}>{x.title}</Text>
+                <Text variant="small">{tr('history.routineOf', { done: x.r!.done, n: x.r!.n })}</Text>
+              </View>
+            </Fragment>
+          ))}
+          <Rule />
         </View>
       )}
+
+      {skipped.length > 0 ? <Text variant="muted">{tr('history.skipped', { list: skipped.join(', ') })}</Text> : null}
     </SheetScreen>
+  )
+}
+
+/** Abschnittskopf mit grauer Erklärung rechts („Bester Satz“, „Summe zum letzten Mal“) */
+function Header({ title, right }: { title: string; right: string }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 }}>
+      <SectionTitle title={title} />
+      <Text variant="small" style={{ fontSize: 12 }}>{right}</Text>
+    </View>
+  )
+}
+
+/** Übung: Name + Vergleich, Sätze („15 · 15 · 15 s“, Pokal am Bestwert-Satz), Stufe mit Vorgabe + Stand */
+function ExerciseRow({ r }: { r: L.SessionExerciseRow }) {
+  const seconds = r.exercise.unit === 'seconds'
+  const unit = seconds ? 's' : tr('logic.unitReps').trim()
+  const delta = r.delta === null ? null : r.delta === 0 ? '±0' : L.fmtAmount(r.delta, seconds ? 'seconds' : 'reps', { signed: true })
+  const setText = (x: SetLog) => `${x.value}${x.weightKg ? ` +${L.fmtNum(x.weightKg)} kg` : ''}`
+  const line = r.stage ? tr('history.stageGoal', { stage: r.stage, target: r.goal }) : r.goal ? tr('history.goalOnly', { target: r.goal }) : ''
+  const a11y = [r.exercise.name, tr('history.setsAria', { list: r.sets.map(x => `${setText(x)} ${unit}`).join(', ') }),
+    delta ? `${tr('history.sinceLast')}: ${delta}` : null, line, r.status?.detail].filter(Boolean).join(', ')
+  return (
+    <>
+      <Rule />
+      <View accessible accessibilityLabel={a11y} style={{ paddingVertical: 12, gap: 4 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 12 }}>
+          <Text variant="label" style={{ flex: 1 }}>{r.exercise.name}</Text>
+          {delta ? <Text style={{ fontFamily: font.bodyBold, fontSize: 14, color: (r.delta ?? 0) > 0 ? color.text : color.muted }}>{delta}</Text> : null}
+        </View>
+        <Text>
+          {r.sets.map((x, i) => (
+            <Fragment key={i}>
+              {i > 0 ? <Text style={{ fontFamily: font.display, fontSize: 20, color: color.muted }}>{' · '}</Text> : null}
+              <Text style={{ fontFamily: font.display, fontSize: 22, color: color.text }}>{x.value}</Text>
+              {x.weightKg ? <Text style={{ fontFamily: font.bodySemi, fontSize: 12, color: color.muted }}>{` +${L.fmtNum(x.weightKg)} kg`}</Text> : null}
+              {i === r.recordSet ? <Text>{' '}<Icon name="trophy" size={12} color={color.text} /></Text> : null}
+            </Fragment>
+          ))}
+          <Text style={{ fontFamily: font.bodySemi, fontSize: 12, color: color.muted }}>{` ${unit}`}</Text>
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 12 }}>
+          <Text variant="small" style={{ flex: 1, fontSize: 13 }}>{line}</Text>
+          {r.status?.detail ? <Text style={{ fontFamily: font.bodySemi, fontSize: 13, color: r.status.accent ? color.accent : color.muted }}>{r.status.detail}</Text> : null}
+        </View>
+        {L.notesOf(r.sets).map(n => <NoteLine key={n.set} size="sm" text={tr('history.setNote', { n: n.set, note: n.note })} />)}
+      </View>
+    </>
   )
 }

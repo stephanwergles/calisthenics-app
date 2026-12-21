@@ -1,15 +1,15 @@
 /* Zeilen und Karten des Skills-Tabs. Skill-Zeilen und Ziel-Karten sind Links mit nativer
-   Vorschau (lange drücken) und Kontextmenü (Ziel setzen/entfernen); Tippen schiebt die Skill-Seite. */
+   Vorschau (lange drücken) und Kontextmenü (Ziel setzen/entfernen); Tippen schiebt die Skill-Seite.
+   Fortschritt in der gemeinsamen Stufen-Sprache: Ziel-Karten mit Stufen-Segmenten und dem nächsten
+   Schritt, lange Listen neutral mit „2/3“ und Punkten (kein Volt, keine Prozent). */
 import { Pressable, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native'
 import { Link, router } from 'expo-router'
 import * as L from '@lever/core/logic.ts'
 import { t as tr } from '@lever/core/i18n/index.ts'
 import { platform } from '@lever/core/platform.ts'
 import type { Exercise } from '@lever/domain/model.ts'
-import { color, ExerciseStill, font, Icon, MenuLink, sf, StageBar, Text } from '@/ui'
-import { Bar } from './shared'
-
-const pct = (share: number) => Math.round(share * 100)
+import { color, font, Icon, MenuLink, Segments, sf, Text } from '@/ui'
+import { Pic, StageCount } from './shared'
 
 /** Pressable, das die Props von Link (asChild) durchreicht */
 function Tap({ style, ...rest }: Omit<PressableProps, 'style'> & { style?: StyleProp<ViewStyle> }) {
@@ -32,63 +32,71 @@ function GoalMenu({ goal, full, onToggle }: { goal: boolean; full: boolean; onTo
 
 const tapHaptic = () => platform().signals.haptic('tap')
 
-/** Kompakte Zeile in „Alle Skills“: Name (+ Ziel), Stand bzw. was fehlt, rechts Prozent + Balken */
-export function SkillRow({ card, full, onToggleGoal }: { card: L.SkillCard; full: boolean; onToggleGoal: (on: boolean) => void }) {
-  // noch gesperrt: Voraussetzung fehlt und nicht begonnen – Schloss + „Erst noch: …“ statt grauem Titel
+/** Zeile in „Alle Skills“: Standbild, Name (+ Ziel), aktuelle Übung, rechts „2/3“ mit Punkten.
+    Noch nicht trainierbar (Voraussetzung fehlt, nicht begonnen): „Erst noch: …“ und Schloss. */
+export function SkillRow({ card, full, still, stage, onToggleGoal }: {
+  card: L.SkillCard; full: boolean; still?: Exercise; stage: { stage: number; total: number } | null; onToggleGoal: (on: boolean) => void
+}) {
   const locked = !card.reached && !card.started && card.missing.length > 0
-  const sub = card.reached ? tr('skills.reachedSub')
-    : locked ? tr('skills.reason.missing', { list: card.missing.join(', ') })
-    : `${card.stage} · ${card.current}`
-  const label = [card.skill.name, card.goal ? tr('skills.goalBadge') : '', card.reached ? tr('skills.reachedBadge') : '', sub, tr('skills.percentLabel', { n: pct(card.share) })].filter(Boolean).join(', ')
+  const open = !locked && !card.reached && card.missing.length > 0
+  const sub = card.reached ? tr('skills.reachedSub') : locked ? tr('skills.reason.missing', { list: card.missing.join(', ') }) : card.current
+  const label = [card.skill.name, card.goal ? tr('skills.goalBadge') : '', sub, open ? tr('skills.prereqOpenShort') : '',
+    locked ? tr('skills.notTrainable') : stage ? tr('ui.stage', { i: stage.stage, n: stage.total }) : ''].filter(Boolean).join(', ')
   return (
     <MenuLink href={{ pathname: '/skill/[id]', params: { id: card.skill.id } }} onPress={tapHaptic} preview
       menu={<GoalMenu goal={card.goal} full={full} onToggle={onToggleGoal} />}>
-        <Tap accessibilityLabel={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingLeft: 16, paddingRight: 14, minHeight: 64 }}>
-          <View style={{ flex: 1, gap: 3 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <Text variant="title" style={{ fontSize: 20, lineHeight: 22 }}>{card.skill.name}</Text>
-              {card.goal && <Text variant="eyebrow" style={{ fontSize: 11, letterSpacing: 1.2 }}>{tr('skills.goalBadge')}</Text>}
-              {card.reached && <Text variant="eyebrow" style={{ fontSize: 11, letterSpacing: 1.2, color: color.text }}>{tr('skills.reachedBadge')}</Text>}
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              {locked && <Icon name="lock" size={11} color={color.muted} />}
-              <Text variant="small" numberOfLines={2} style={{ flexShrink: 1 }}>{sub}</Text>
-            </View>
+      <Tap accessibilityLabel={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingLeft: 14, paddingRight: 12, minHeight: 80 }}>
+        <Pic exercise={still} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <Text variant="title" style={{ fontSize: 20, lineHeight: 22, flexShrink: 1 }}>{card.skill.name}</Text>
+            {card.goal && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                <Icon name="target" size={13} color={color.done} />
+                <Text style={{ fontFamily: font.bodySemi, fontSize: 13, lineHeight: 16, color: color.done }}>{tr('skills.goalBadge')}</Text>
+              </View>
+            )}
           </View>
-          <View style={{ alignItems: 'flex-end', gap: 6, width: 58 }}>
-            {card.reached
-              ? <Icon name="checkCircle" size={22} color={color.accent} />
-              : <Text style={{ fontFamily: font.display, fontSize: 18, lineHeight: 19, color: card.share > 0 ? color.text : color.muted, fontVariant: ['tabular-nums'] }}>{tr('skills.percent', { n: pct(card.share) })}</Text>}
-            <Bar share={card.share} width={58} />
-          </View>
-          <Icon name="right" size={13} color={color.muted} />
-        </Tap>
+          <Text variant="small" numberOfLines={2} style={{ fontSize: 14 }}>{sub}</Text>
+          {open && <Text variant="small" style={{ fontSize: 14 }}>{tr('skills.prereqOpenShort')}</Text>}
+        </View>
+        {locked ? <Icon name="lock" size={16} color={color.muted} />
+          : stage && stage.total > 1 ? <StageCount stage={stage.stage} total={stage.total} reached={card.reached} />
+          : card.reached ? <Icon name="checkCircle" size={20} color={color.done} /> : null}
+        <Icon name="right" size={13} color={color.muted} />
+      </Tap>
     </MenuLink>
   )
 }
 
-/** Ziel als Karte: Name, aktuelle Übung, Stufen-Segmente der am wenigsten fortgeschrittenen Ziel-Leiter */
-export function GoalCard({ id, name, share, stage, current, status, onRemove }: {
-  id: string; name: string; share: number; stage: string; current: string; status?: L.StageStatus; onRemove: () => void
+/** Ziel als Karte: Standbild, Name und „Stufe 2/3“, Stufen-Segmente, der nächste Schritt
+    („Noch 1× bis Stufe 3“ in Volt bzw. „0 von 2 Einheiten bis Stufe 3“), darunter die aktuelle Übung */
+export function GoalCard({ id, name, still, current, status, reached, onRemove }: {
+  id: string; name: string; still?: Exercise; current: string; status?: L.StageStatus; reached: boolean; onRemove: () => void
 }) {
-  // erreichtes Ziel bleibt (weiter verfeinern), ist aber als erreicht erkennbar
-  const reached = share >= 1
+  const next = !status || reached || !status.detail ? null
+    : status.accent ? status.detail : tr('skills.toStage', { detail: status.detail, i: status.stage + 1 })
   return (
     <MenuLink href={{ pathname: '/skill/[id]', params: { id } }} onPress={tapHaptic} preview
       menu={<GoalMenu goal full onToggle={onRemove} />}>
-        <Pressable accessibilityRole="button" accessibilityLabel={[name, reached ? tr('skills.reachedSub') : `${stage} · ${current}`, !reached ? status?.detail : null].filter(Boolean).join(', ')}
-          style={{
-            flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: 20, borderCurve: 'continuous',
-            backgroundColor: color.card, borderWidth: 1, borderColor: color.line,
-          }}>
-          <View style={{ flex: 1, gap: 3 }}>
-            <Text variant="title" style={{ fontSize: 21 }}>{name}</Text>
-            <Text variant="small" numberOfLines={2} style={{ color: color.text }}>{reached ? tr('skills.reachedSub') : current}</Text>
-            {status ? <StageBar status={status} reached={reached} hideText={reached} style={{ marginTop: 8 }} />
-              : !reached ? <Text variant="small">{stage}</Text> : null}
+      <Pressable accessibilityRole="button"
+        accessibilityLabel={[name, status ? tr('ui.stage', { i: status.stage, n: status.total }) : null, reached ? tr('skills.reachedSub') : next, reached ? null : current].filter(Boolean).join(', ')}
+        style={{
+          flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14, paddingLeft: 14, paddingRight: 12, borderRadius: 20, borderCurve: 'continuous',
+          backgroundColor: color.card, borderWidth: 1, borderColor: color.line,
+        }}>
+        <Pic exercise={still} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+            <Text variant="title" numberOfLines={1} style={{ fontSize: 21, flexShrink: 1 }}>{name}</Text>
+            {status && <Text style={{ fontFamily: font.display, fontSize: 17, lineHeight: 20, color: color.text }}>{reached ? tr('skills.reachedBadge') : status.label}</Text>}
           </View>
-          <Icon name="right" size={13} color={color.muted} />
-        </Pressable>
+          {status && <Segments total={status.total} done={reached ? status.total : status.stage - 1} current={!reached} height={6} style={{ marginTop: 9, marginBottom: 8 }} />}
+          {next && <Text style={{ fontFamily: font.bodySemi, fontSize: 14, lineHeight: 18, color: status?.accent ? color.accent : color.text }}>{next}</Text>}
+          <Text variant="small" numberOfLines={2} style={{ fontSize: 14 }}>{reached ? tr('skills.reachedSub') : current}</Text>
+        </View>
+        <Icon name="right" size={13} color={color.muted} />
+      </Pressable>
     </MenuLink>
   )
 }
@@ -96,16 +104,22 @@ export function GoalCard({ id, name, share, stage, current, status, onRemove }: 
 /** Leiter öffnen; `step` klappt diese Stufe gleich auf (z. B. die geforderte Stufe einer Voraussetzung) */
 export const openLadder = (pid: string, step?: string) => { tapHaptic(); router.push({ pathname: '/progression/[pid]', params: step ? { pid, step } : { pid } }) }
 
-/** Zeile einer Progression (Grundlagen, Unterstützung): öffnet die Leiter als Modal; optional mit Standbild */
-export function ProgressionRow({ pid, name, sub, exercise, step }: { pid: string; name: string; sub: string; exercise?: Exercise; step?: string }) {
+/** Zeile einer Progression (Grundlagen, Ergänzung, Suche): öffnet die Leiter als Modal. Mit Standbild,
+    wenn `exercise` gesetzt ist; rechts „2/3“ mit Punkten, wenn `stage` gesetzt ist. */
+export function ProgressionRow({ pid, name, sub, exercise, step, stage }: {
+  pid: string; name: string; sub?: string; exercise?: Exercise; step?: string; stage?: { stage: number; total: number }
+}) {
   return (
-    <Tap accessibilityLabel={`${name}, ${sub}`} onPress={() => openLadder(pid, step)}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: exercise ? 10 : 13, paddingLeft: exercise ? 10 : 16, paddingRight: 14, minHeight: 58 }}>
-      {exercise && <ExerciseStill exercise={exercise} size={22} style={{ width: 56, height: 56, borderRadius: 12, borderCurve: 'continuous' }} />}
-      <View style={{ flex: 1, gap: 3 }}>
-        <Text variant="label" style={{ fontSize: 17 }}>{name}</Text>
-        <Text variant="small" numberOfLines={2}>{sub}</Text>
+    <Tap accessibilityLabel={[name, sub, stage ? tr('ui.stage', { i: stage.stage, n: stage.total }) : null].filter(Boolean).join(', ')} onPress={() => openLadder(pid, step)}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: exercise ? 12 : 10, paddingLeft: exercise ? 14 : 16, paddingRight: 12, minHeight: exercise ? 80 : 60 }}>
+      {exercise && <Pic exercise={exercise} />}
+      <View style={{ flex: 1, gap: 2 }}>
+        {exercise
+          ? <Text variant="title" style={{ fontSize: 20, lineHeight: 22 }}>{name}</Text>
+          : <Text variant="label" style={{ fontSize: 16 }}>{name}</Text>}
+        {sub ? <Text variant="small" numberOfLines={2} style={{ fontSize: 14 }}>{sub}</Text> : null}
       </View>
+      {stage && stage.total > 1 && <StageCount stage={stage.stage} total={stage.total} />}
       <Icon name="right" size={13} color={color.muted} />
     </Tap>
   )
