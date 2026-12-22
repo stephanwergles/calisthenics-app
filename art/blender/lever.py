@@ -1083,7 +1083,7 @@ else:
         print("GELENK", ARG, "ok" if not bad else " ".join(f"{k}={v:.0f}°(+{o:.0f})@{i}" for k, (o, i, v) in bad[:6]))
         print("SPRUNG", ARG, " ".join(f"{b}={a:.0f}°@{i}" for b, (a, i) in sorted(jumps.items(), key=lambda x: -x[1][0])[:4]))
         print("KIPPEN", ARG, " ".join(f"{b}={a:.0f}°@{i}" for b, (a, i) in sorted(twists.items(), key=lambda x: -x[1][0])[:4]))
-        # Abnahme-Regeln: nur was alle erfüllt, wird gerendert (clips.sh bricht sonst ab)
+        # Abnahme-Regeln: nur was alle erfüllt, wird gerendert/exportiert (stills.sh, export3d.sh)
         fails = []
         if bad and bad[0][1][0] > RULES["gelenk"]: fails.append(f"Gelenk {bad[0][0]} +{bad[0][1][0]:.0f}°")
         # Handgelenk enger: seitlich abgeknickte Hände sehen sofort verdreht aus (Dips, Ringe, Handstand an der Wand)
@@ -1186,6 +1186,11 @@ else:
                                   export_force_sampling=True, export_frame_range=True, export_anim_single_armature=True,
                                   export_yup=True, export_texcoords=False)   # keine Texturen: UV-Nähte würden Eckpunkte verdoppeln
         print("GLTF", part, path, os.path.getsize(path), "Bytes")
+    elif MODE == "poster":                 # Standbild für Listen: das Bild nach 1 s (wie früher aus dem Clip), gleiche Kamera
+        i = min(int(os.environ.get("LEVER_POSTER_FRAME", 24)), len(S_OF) - 1)
+        pose_key(key_at(keys, S_OF[i]))
+        if CAM: set_camera(view, CAM[i], CAM["d"], lens)
+        render(os.path.join(OUT, f"{ARG}.png"))
     elif MODE == "clip":
         for i, s in enumerate(S_OF):
             pose_key(key_at(keys, s))

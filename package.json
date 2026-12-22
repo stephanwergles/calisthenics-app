@@ -19,7 +19,7 @@
     "catalog:extract": "node scripts/extract-catalog.ts",
     "test": "node test/smoke.cjs && node --test test/migrate.test.ts test/logic.test.ts test/sync.test.ts test/access.test.ts test/generator.test.ts test/assessment.test.ts test/rateLimit.test.ts test/coach.test.ts",
     "coach:live": "node --env-file-if-exists=.env scripts/coach-live.ts",
-    "clips:stills": "node scripts/clip-stills.mjs"
+    "stills": "art/blender/stills.sh"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.24.0",

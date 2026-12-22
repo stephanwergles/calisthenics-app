@@ -72,7 +72,7 @@ jobs:
       - run: npm ci
       - run: npm ci
         working-directory: mobile
-      # Clip-Verzeichnis (clips.generated.ts) entsteht aus public/clips
+      # Verzeichnis der 3D-Bewegungen und Standbilder (clips.generated.ts) entsteht aus public/3d und public/clip-stills
       - run: npm run media
         working-directory: mobile
       - run: npx tsc --noEmit

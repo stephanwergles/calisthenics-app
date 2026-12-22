@@ -5,8 +5,9 @@
 #                       die App hat unter Hermes kein WebAssembly). Neu erzeugen mit FIGURE=1.
 #   anim/<id>.glb       nur Skelett-Animation (gleiche Knochennamen) + Geräte der Übung, resampled + quantisiert
 #   index.json          je Übung Dauer, Kamera-Vorschlag (wie im Clip), Ausmaße (Einzelteile in art/out/3d/meta)
-# Wie clips.sh: Skriptstand eingefroren, vor dem Export muss die Anatomie-Prüfung bestehen (FORCE=1 übergeht sie).
+# Wie stills.sh: Skriptstand eingefroren, vor dem Export muss die Anatomie-Prüfung bestehen (FORCE=1 übergeht sie).
 set -e
+zmodload zsh/parameter   # jobstates: laufende Hintergrundjobs zählen (`jobs` in einer Pipe sieht keine)
 cd "${0:A:h}/../.."
 BL=art/vendor/Blender.app/Contents/MacOS/Blender
 BLEND=(art/vendor/human-base-meshes-bundle-v*/human_base_meshes_bundle.blend)
@@ -33,7 +34,7 @@ one() {   # eine Übung: prüfen, exportieren (Grundnetz reicht, die Figur steck
   echo "$ex: $(stat -f %z $OUT/anim/$ex.glb) Bytes"
 }
 for ex in $ids; do
-  while (( $(jobs -r | wc -l) >= ${JOBS:-4} )); do sleep 1; done
+  while (( ${#${(M)jobstates:#running:*}} >= ${JOBS:-4} )); do sleep 1; done
   one $ex &
 done
 wait

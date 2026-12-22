@@ -32,7 +32,7 @@ npm run import:v1 -- <v1-export.json> <email>   # Trainingshistorie übernehmen
 | `src/core/` | Gemeinsamer Kern für App und Server: `logic.ts` (reine Trainingslogik, getestet), `useTraining.ts` (Zustand + Sync-Ablauf), `api.ts` (Server-Aufrufe, Konfliktregel), `i18n/`, `platform.ts` (Adapter-Schnittstelle) |
 | `src/sync/` | Sync-Endpunkt `POST /api/sync` (`endpoint.ts`) und die reinen Umrechnungen App ↔ Payload (`convert.ts`, getestet) |
 | `public/3d` | Echtzeit-3D: Figur (`figure.glb`), Bewegung je Übung (`anim/<id>.glb`), Kameras (`index.json`) – die App bündelt sie |
-| `public/clips`, `public/clip-stills` | gerenderte Clips (Quelle der Standbilder) und Standbilder für Listen und Kacheln |
+| `public/clip-stills` | Standbilder für Listen und Kacheln, direkt aus der 3D-Bewegung gerendert (`art/blender/stills.sh`) |
 | `src/domain/model.ts` | Datenmodell. Leitregel: Jede Referenz über eine **stabile ID**, nie über eine Position |
 | `src/seed/catalog.json` | Katalog: 47 Übungen, 24 Progressionen, 3 Workouts, Wochenplan |
 | `src/collections/`, `src/globals/` | Payload-Collections; Katalog-IDs sind die Slugs aus dem Katalog |
@@ -75,34 +75,34 @@ Grafiken entstehen per Skript in Blender (headless, `art/vendor/Blender.app`, ni
 |---|---|
 | `art/brand/mark.py` | Marke „Gelenk“: einzige Quelle der Geometrie (Modul M, 7°, Gehrungsfuge, optische Korrekturen, Progressionsstufen, Wortmarke mit dem Zeichen als L); schreibt die SVG-Master in `art/brand/`, `public/favicon.svg` und `src/client/brandPaths.ts` (`python3 art/brand/mark.py`). Anwendungsregeln: `art/brand/guidelines.html` |
 | `art/blender/brand.py` | App-Icon (1024/512/180) und iOS-Startbild aus `mark.py`; Startbild zeigt die Tuck-Stufe, `Splash.tsx` verlängert den Hebel bis Full |
-| `art/blender/lever.py` | Übungsclips und Körperkarte aus den **Human Base Meshes** (Blender Foundation, CC0): realistischer Körper, per Skript athletischer geformt, eigenes Skelett, Posing-Werkzeuge (IK, Platzierung, Prüfung) |
+| `art/blender/lever.py` | Übungen (3D, Standbilder) und Körperkarte aus den **Human Base Meshes** (Blender Foundation, CC0): realistischer Körper, per Skript athletischer geformt, eigenes Skelett, Posing-Werkzeuge (IK, Platzierung, Prüfung) |
 | `art/blender/moves.py` | Die Übungen als Schlüsselposen, eine Funktion je Katalog-ID |
-| `art/blender/clips.sh` | Rendert und kodiert Clips nach `public/clips/<id>.mp4` |
+| `art/blender/stills.sh` | Rendert das Standbild je Übung nach `public/clip-stills/<id>.jpg` (nur was die Prüfung besteht) |
 | `art/blender/export3d.sh` | Exportiert Figur und Bewegungen nach `public/3d` (nur was die Prüfung besteht) |
 
-### Übungsclips
+### Übungen in 3D
 
-Jede Übung aus `src/seed/catalog.json` hat einen 2-Sekunden-Loop (48 Bilder, 24 fps, 800×600,
-Hintergrund `#1a1a1a` eingebrannt) unter `public/clips/<exercise-id>.mp4`.
+Jede Übung aus `src/seed/catalog.json` ist eine 2-Sekunden-Bewegung (Loop, 48 Bilder bei 24 fps) – es gibt
+**keine Videos** mehr, alles kommt aus derselben Blender-Bewegung.
 
 **In der App:** Die Übung läuft als drehbare 3D-Figur (three.js auf WebGPU, `mobile/src/ui/figure3d.tsx`),
 nicht als Video – ein Videoplayer übernahm auf iOS die Audio-Sitzung und pausierte Musik im Hintergrund.
 `art/blender/export3d.sh [<id> …]` schreibt Figur und Bewegungen nach `public/3d` (**mitcommitten**).
-Listen und Kacheln zeigen weiter Standbilder: `npm run clips:stills` erzeugt mit ffmpeg je Clip
-`public/clip-stills/<id>.jpg` (Schlüsselposition nach 1 s, nur wenn es fehlt oder älter als der Clip ist –
-**mitcommitten**). `mobile/scripts/media.js` bündelt beides automatisch; ohne 3D bleibt das Standbild bzw. die Skizze.
-Ändert sich eine Bewegung, Clip und 3D neu erzeugen, damit Standbild und Figur zusammenpassen.
+Listen und Kacheln zeigen Standbilder: `art/blender/stills.sh [<id> …]` rendert je Übung das Bild nach 1 s
+(gleiche Kamera wie die 3D-Ansicht, 800×600, Hintergrund `#1a1a1a`) nach `public/clip-stills/<id>.jpg`
+(**mitcommitten**, `npm run stills` = alle). `mobile/scripts/media.js` bündelt beides automatisch; ohne 3D bleibt
+das Standbild bzw. die Skizze. Ändert sich eine Bewegung, 3D **und** Standbild neu erzeugen.
 
 ```bash
 art/blender/export3d.sh pull-up muscle-up   # 3D für die App (Prüfung + Export, ~30 s je Übung)
-art/blender/clips.sh pull-up muscle-up      # Clip fürs Standbild (Cycles/Metal, ~5 min je Clip) + kodieren
+art/blender/stills.sh pull-up muscle-up     # Standbild aus derselben Bewegung (Prüfung + Cycles, ~25 s je Übung)
 ```
 
 Einzeln über `lever.py -- <modus> <id> <ordner>` (Aufruf oben in der Datei):
 `still` rendert jede Schlüsselpose, `check` rendert nichts und meldet je Bild Durchdringungen
 (Boden, Stange, Kasten …; bei Stangen und Holmen zusätzlich, ob die Mittellinie im Körper liegt – sonst
 fiele eine dünne Stange quer durch den Oberschenkel nicht auf), Reichweite der Hände/Füße und die betroffene Körperpartie,
-`clip` die 48 Bilder. `LEVER_CAM="x,y,z,zx,zy,zz"` setzt eine Kontrollkamera.
+`poster` das Standbild (Bild 24, `LEVER_POSTER_FRAME`), `clip` alle 48 Bilder (nur zur Kontrolle). `LEVER_CAM="x,y,z,zx,zy,zz"` setzt eine Kontrollkamera.
 Die Finger haben zwei Glieder (`fingers` = Grundglied, `fingertips` = Mittel- und Endglied): `hand()` teilt die
 gewünschte Fingerrichtung so auf, dass sie sich um Stange, Holm oder Ring legen (`finger_split`), statt als gerade
 Kralle abzustehen. Ändert sich das Skelett, Figur und alle Bewegungen neu exportieren (`FIGURE=1 art/blender/export3d.sh`)
